@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pending</title>
+<style>
+  body { background:#0d0f12; color:#dfe6ee; font:13px/1.5 ui-monospace,Consolas,monospace; padding:12px; margin:0; }
+  pre { white-space:pre-wrap; margin:0 0 10px; }
+  iframe { width:412px; height:860px; border:0; display:block; }
+</style>
+</head>
+<body>
+<pre id="out">running...</pre>
+<pre id="diag"></pre>
+<iframe id="appframe" src="../src/index.html"></iframe>
+<iframe id="distframe" src="../dist/RainbowAbacus.html" style="width:412px;height:700px"></iframe>
+<script>
+  var DIAG = [];
+  function note(s) { DIAG.push(s); document.getElementById('diag').textContent = DIAG.join('\n'); }
+  window.addEventListener('error', function (e) {
+    note('PAGE ERROR: ' + e.message + ' @' + (e.filename || '?') + ':' + e.lineno);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    note('UNHANDLED REJECTION: ' + (e.reason && e.reason.message || e.reason));
+  });
+  // Report iframe-side errors too.
+  document.getElementById('appframe').addEventListener('load', function () {
+    try {
+      var w = this.contentWindow;
+      note('iframe loaded; __abacus=' + (typeof w.__abacus) +
+           '; beads=' + this.contentDocument.querySelectorAll('.bead').length);
+      w.addEventListener('error', function (e) { note('APP ERROR: ' + e.message + ' :' + e.lineno); });
+    } catch (err) { note('iframe access blocked: ' + err.message); }
+  });
+  setTimeout(function () {
+    if (document.title === 'pending') {
+      document.title = 'TESTS-HUNG';
+      note('RUNNER DID NOT FINISH');
+    }
+  }, 30000);
+</script>
+<script src="../src/core.js"></script>
+<script src="runner.js"></script>
+<script src="core.tests.js"></script>
+<script src="ui.tests.js"></script>
+<script src="build.tests.js"></script>
+<script>T.run();</script>
+</body>
+</html>

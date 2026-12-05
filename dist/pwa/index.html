@@ -1,0 +1,2800 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="An offline interactive rainbow abacus for teaching. Works with no server and no internet connection.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Abacus">
+<title>Rainbow Abacus</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='13' fill='%23141820'/><rect x='5' y='29' width='54' height='5' rx='2' fill='%23e8edf2'/><ellipse cx='18' cy='17' rx='9' ry='5' fill='%23e6352b'/><ellipse cx='32' cy='17' rx='9' ry='5' fill='%23fbc707'/><ellipse cx='46' cy='17' rx='9' ry='5' fill='%2328bf5a'/><ellipse cx='18' cy='46' rx='9' ry='5' fill='%232a62d6'/><ellipse cx='32' cy='46' rx='9' ry='5' fill='%236b2fb5'/><ellipse cx='46' cy='46' rx='9' ry='5' fill='%23f4751b'/></svg>">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+/* =============================================================================
+   Rainbow Abacus - presentation layer
+   All sizing hangs off --bead-h, which app.js recomputes whenever the
+   available space, the rod count or the bead-size setting changes.
+   No external fonts, images or stylesheets are referenced anywhere.
+   ========================================================================== */
+
+:root {
+  --bg:        #080a0d;
+  --bg-2:      #10141a;
+  --panel:     #161b22;
+  --panel-2:   #1d242d;
+  --line:      #2a323d;
+  --text:      #e9eef4;
+  --muted:     #96a3b2;
+  --accent:    #3a8dff;
+  --accent-2:  #1f6fe0;
+  --good:      #2ad17f;
+  --warn:      #ffb020;
+  --radius:    14px;
+  --anim:      180ms;
+  --ease:      cubic-bezier(.22,.9,.3,1);
+
+  --bead-h:    28px;
+  --bead-w:    45px;
+  --col-w:     55px;
+  --beam-h:    12px;
+  --inset:     17px;
+  --board-w:   390px;
+  --board-h:   243px;
+  --label-h:   0px;
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+/* A class selector would otherwise beat the browser rule for [hidden]. */
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ------------------------------------------------------------- app shell -- */
+
+#app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background:
+    radial-gradient(130% 80% at 50% -10%, #1a2130 0%, #0b0e13 55%, #06080b 100%);
+}
+
+/* ---------------------------------------------------------------- topbar -- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 42px;
+}
+
+.topbar__brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.topbar__name {
+  font-size: 13px; font-weight: 650; letter-spacing: .2px; color: #c7d2de;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dot { width: 9px; height: 6px; border-radius: 50%; display: inline-block; }
+.dot--a { background: #e6352b; }
+.dot--b { background: #fbc707; }
+.dot--c { background: #28bf5a; }
+
+.topbar__right { display: flex; align-items: center; gap: 6px; }
+
+/* --------------------------------------------------------------- buttons -- */
+
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px; flex: none;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: linear-gradient(180deg, #1c232c, #151a21);
+  color: #c3cedb; cursor: pointer; padding: 0;
+  transition: background var(--anim) var(--ease), transform 90ms var(--ease);
+}
+.icon-btn:active { transform: scale(.94); background: #232b35; }
+.icon-btn--accent {
+  border-color: #2f5c96;
+  background: linear-gradient(180deg, #2b4e7d, #1d3a60);
+  color: #eaf2ff;
+}
+.ic { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; }
+.ic use { fill: inherit; stroke: inherit; }
+#i-keypad circle, .ic .filled { fill: currentColor; stroke: none; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 46px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: linear-gradient(180deg, #1d242e, #151b23);
+  color: #dbe4ee; font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: transform 90ms var(--ease), background var(--anim) var(--ease),
+              opacity var(--anim) var(--ease);
+}
+.btn:active:not(:disabled) { transform: scale(.96); }
+.btn:disabled { opacity: .38; cursor: default; }
+.btn .ic { width: 18px; height: 18px; }
+.btn--sm { min-height: 42px; font-size: 12px; padding: 0 9px; gap: 5px; }
+.btn--sm .ic { width: 17px; height: 17px; }
+.btn--primary {
+  border-color: #3b7ddb;
+  background: linear-gradient(180deg, #4a90ff, #2c6fe0);
+  color: #fff; box-shadow: 0 2px 0 #1c4e9e, 0 6px 16px rgba(42,110,224,.32);
+}
+.btn--answer { border-color: #4b5a2f; background: linear-gradient(180deg, #3b4a26, #2c381d); color: #e7f2cf; }
+#app[data-answer="off"] .btn--answer { border-color: #6a4420; background: linear-gradient(180deg, #4e3417, #3a2611); color: #ffdfb8; }
+.btn--ghost { background: transparent; border-color: var(--line); color: var(--muted); }
+.btn--wide { flex: 1; }
+
+/* --------------------------------------------------------------- readout -- */
+
+.readout { padding: 2px 12px 6px; text-align: center; }
+.readout__inner { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.readout__cap {
+  font-size: 10px; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--muted); font-weight: 700;
+}
+.readout__value {
+  font-size: clamp(30px, 9vw, 58px); font-weight: 800; letter-spacing: .01em;
+  line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 18px rgba(80,150,255,.28);
+}
+.readout__hidden { display: none; gap: 10px; align-items: center; padding: 10px 0; }
+.readout__hidden .pip {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: #39424f; box-shadow: inset 0 1px 2px rgba(0,0,0,.6);
+}
+#app[data-answer="off"] .readout__value { display: none; }
+#app[data-answer="off"] .readout__hidden { display: inline-flex; }
+
+.readout__practice {
+  display: flex; align-items: baseline; justify-content: center; gap: 9px;
+  margin-top: 2px; font-size: 13px;
+}
+.practice-target { font-weight: 800; font-size: 18px; color: #ffd98a; font-variant-numeric: tabular-nums; }
+.practice-state { font-size: 12px; font-weight: 650; color: var(--muted); }
+.practice-state.is-ok { color: var(--good); }
+
+/* ----------------------------------------------------------------- board --
+   The frame, the beam and the rods. Geometry comes entirely from --bead-h. */
+
+.stage {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 0; min-width: 0; padding: 4px 6px; overflow: hidden;
+}
+
+.board { position: relative; flex: none; }
+
+.frame {
+  position: relative;
+  width: var(--board-w);
+  height: var(--board-h);
+  padding: var(--inset);
+  border-radius: calc(var(--bead-h) * .42 + 6px);
+  background:
+    linear-gradient(180deg, #454c57 0%, #262c35 8%, #171b21 46%,
+                            #12161b 70%, #0d1015 88%, #353c46 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.22),
+    inset 0 -1px 0 rgba(255,255,255,.10),
+    0 1px 2px rgba(0,0,0,.8),
+    0 22px 44px rgba(0,0,0,.55);
+  touch-action: none;               /* no page scroll while moving beads */
+}
+
+/* The recessed inner well the rods sit in. */
+.well {
+  position: absolute; inset: var(--inset);
+  border-radius: calc(var(--bead-h) * .16 + 2px);
+  background: linear-gradient(180deg, #05070a, #0b0f14 44%, #0e1319 56%, #05070a);
+  box-shadow: inset 0 3px 10px rgba(0,0,0,.9), inset 0 -2px 6px rgba(0,0,0,.7);
+  pointer-events: none;
+}
+
+/* Soft lit panel behind the lower deck, echoing the reference photograph. */
+.deckbg--lower {
+  position: absolute;
+  left: var(--inset); right: var(--inset);
+  top: calc(var(--inset) + 2 * var(--bead-h) + var(--beam-h));
+  height: calc(5 * var(--bead-h));
+  background: linear-gradient(180deg, rgba(228,240,255,.13), rgba(190,214,240,.04) 72%, rgba(255,255,255,.01));
+  pointer-events: none;
+}
+
+.rods {
+  position: absolute;
+  left: var(--inset); top: var(--inset);
+  width: calc(var(--col-w) * var(--cols));
+  height: calc(7 * var(--bead-h) + var(--beam-h));
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--col-w);
+  touch-action: none;
+}
+
+.rod { position: relative; height: 100%; }
+
+/* The copper wire, drawn behind the beads. */
+.wire {
+  position: absolute; left: 50%; top: 0; bottom: 0;
+  width: max(2px, calc(var(--bead-h) * .105));
+  transform: translateX(-50%);
+  border-radius: 99px;
+  background: linear-gradient(90deg, #5a3718 0%, #a8702f 22%, #e3b375 46%,
+                                     #f7dfbc 52%, #c28c49 62%, #7a4d22 85%, #4a2c12 100%);
+  box-shadow: 0 0 2px rgba(0,0,0,.7);
+}
+
+.deck { position: absolute; left: 0; right: 0; }
+.deck--upper { top: 0; height: calc(2 * var(--bead-h)); }
+.deck--lower { top: calc(2 * var(--bead-h) + var(--beam-h)); height: calc(5 * var(--bead-h)); }
+
+/* The reckoning beam. Drawn last so it covers the wire. */
+.beam {
+  position: absolute;
+  left: calc(var(--inset) * .35); right: calc(var(--inset) * .35);
+  top: calc(var(--inset) + 2 * var(--bead-h));
+  height: var(--beam-h);
+  border-radius: 2px;
+  /* Dark, like the moulded bar on a real board, so the white unit marks read. */
+  background: linear-gradient(180deg, #343c47 0%, #1b2027 38%, #0a0d11 56%,
+                                      #151a21 80%, #2b323b 100%);
+  box-shadow: 0 2px 6px rgba(0,0,0,.7),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(255,255,255,.07);
+  pointer-events: none; z-index: 4;
+}
+
+/* The unit marks: units rod and both ends, exactly as a physical board is
+   dotted. Positioned from the same --col-w the rods grid uses, so they stay
+   centred on their rod at every size. */
+.beam-dot {
+  position: absolute; top: 50%;
+  left: calc(var(--inset) * .65 + var(--col-w) * (var(--i) + .5));
+  width: max(3px, calc(var(--beam-h) * .42));
+  height: max(3px, calc(var(--beam-h) * .42));
+  margin: 0; padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 32%, #fff, #f2f5f8 55%, #cfd6de);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.6);
+}
+
+/* ----------------------------------------------------------------- beads -- */
+
+.bead {
+  position: absolute;
+  left: 50%; top: 0;
+  width: var(--bead-w);
+  height: var(--bead-h);
+  margin-left: calc(var(--bead-w) / -2);
+  transform: translate3d(0, calc(var(--slot) * var(--bead-h)), 0);
+  transition: transform var(--anim) var(--ease);
+  z-index: 2;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+}
+.bead__svg {
+  width: 100%; height: 100%; display: block;
+  filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.55));
+  pointer-events: none;      /* hit-testing happens on .bead itself */
+}
+.bead.is-dragging {
+  transition: none;
+  z-index: 6;
+  cursor: grabbing;
+  will-change: transform;
+}
+.bead.is-dragging .bead__svg { filter: drop-shadow(0 3px 6px rgba(0,0,0,.7)); }
+
+/* A brief lift when a bead lands, so the move reads at the back of a room. */
+.bead.is-landing .bead__svg { animation: land 260ms var(--ease); }
+@keyframes land {
+  0%   { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.55)) brightness(1); }
+  35%  { filter: drop-shadow(0 2px 5px rgba(0,0,0,.6)) brightness(1.3); }
+  100% { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.55)) brightness(1); }
+}
+
+/* Active beads (touching the beam) carry a faint rim so the count is legible
+   from a distance even on a projector. */
+.bead.is-active .bead__svg { filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)) saturate(1.06); }
+
+/* ------------------------------------------------------- rod digit strip -- */
+
+.rodlabels {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--col-w);
+  width: calc(var(--col-w) * var(--cols));
+  margin: 0 auto;
+  padding-top: 5px;
+  height: var(--label-h);
+  overflow: hidden;
+}
+.rodlabel { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.rodlabel__digit {
+  font-size: clamp(13px, calc(var(--bead-h) * .62), 30px);
+  font-weight: 800; line-height: 1.1; color: #fff;
+  font-variant-numeric: tabular-nums;
+  /* Leading-zero rods render an empty cell. Without a reserved line box they
+     would collapse and drag their place label out of line with the others. */
+  min-height: 1.1em;
+}
+.rodlabel__digit.is-zero { color: #5b6673; }
+.rodlabel__place {
+  font-size: clamp(8px, calc(var(--bead-h) * .32), 13px);
+  font-weight: 700; letter-spacing: .04em; color: var(--muted);
+  padding: 1px 5px; border-radius: 999px; background: rgba(255,255,255,.05);
+}
+#app[data-answer="off"] .rodlabel__digit { visibility: hidden; }
+
+/* --------------------------------------------------------------- toolbar -- */
+
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  justify-content: center; align-items: stretch;
+  padding: 7px 8px calc(8px + env(safe-area-inset-bottom));
+  min-width: 0;
+  background: linear-gradient(180deg, rgba(10,13,17,0), rgba(8,10,14,.92) 38%);
+}
+.toolbar .btn--primary { flex: 1 1 42%; min-width: 150px; }
+.toolbar .btn--answer  { flex: 1 1 30%; min-width: 128px; }
+#btnClear { flex: 0 1 auto; }
+.toolbar .btn--sm { flex: 0 1 auto; }
+
+/* ----------------------------------------------------- presentation mode -- */
+
+.present-ui { display: none; }
+#app[data-mode="present"] .topbar,
+#app[data-mode="present"] .toolbar { display: none; }
+#app[data-mode="present"] { grid-template-rows: auto 1fr; }
+#app[data-mode="present"] .present-ui { display: block; }
+#app[data-mode="present"] .stage { padding: 2px 4px 8px; }
+#app[data-mode="present"] .readout { padding: 6px 12px 2px; }
+#app[data-mode="present"] .readout__value { font-size: clamp(34px, 11vw, 76px); }
+
+.fab {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: 46px; height: 46px; border-radius: 50%;
+  border: 1px solid #39434f;
+  background: rgba(24,30,38,.82);
+  backdrop-filter: blur(6px);
+  color: #c9d4e0; cursor: pointer; z-index: 40;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.5);
+  opacity: .62;
+  transition: opacity var(--anim) var(--ease), transform 90ms var(--ease);
+}
+.fab:active { transform: scale(.93); }
+.fab:hover, .fab.is-open { opacity: 1; }
+.fab__dots { display: flex; gap: 3px; }
+.fab__dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+.present-tray {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right));
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: grid; gap: 6px; width: 172px;
+  padding: 8px;
+  border: 1px solid #333c48; border-radius: 15px;
+  background: rgba(16,21,27,.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 38px rgba(0,0,0,.6);
+}
+.tray-btn {
+  display: flex; align-items: center; gap: 9px;
+  min-height: 42px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: #1a2029; color: #dbe4ee;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.tray-btn:active { transform: scale(.97); }
+.tray-btn .ic { width: 17px; height: 17px; flex: none; }
+.tray-btn--primary { background: linear-gradient(180deg, #4a90ff, #2c6fe0); border-color: #3b7ddb; color: #fff; }
+.tray-btn--exit { background: #2a1d1d; border-color: #4c3030; color: #ffc9c0; }
+
+/* ----------------------------------------------------------- landscape --
+   On a short, wide screen the controls move to a rail on the right so the
+   board keeps the full height. */
+
+@media (orientation: landscape) and (max-height: 560px) {
+  #app { grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr) auto; }
+  .topbar { grid-column: 1 / -1; min-height: 36px; padding: 3px 10px; }
+  /* The value rides in the empty middle of the top bar, so it costs no
+     height at all and never sits over the rods.
+     Note: an absolutely positioned grid item is placed inside its GRID AREA,
+     not the grid container, so its row assignment decides its origin. */
+  .readout {
+    grid-column: 1 / -1; grid-row: 1;
+    position: absolute; left: 50%; transform: translateX(-50%); top: 4px;
+    padding: 0; text-align: center; z-index: 8;
+  }
+  .readout__inner { justify-content: center; gap: 7px; }
+  .readout__cap { display: none; }
+  .readout__value { font-size: clamp(20px, 4.8vh, 34px); line-height: 1.1; }
+  .readout__practice { margin-top: 0; font-size: 11px; }
+  .stage { grid-column: 1; grid-row: 2; }
+  /* A two-column grid so all ten controls fit without scrolling. */
+  .toolbar {
+    grid-column: 2; grid-row: 2;
+    display: grid; grid-template-columns: 1fr 1fr;
+    align-content: start;
+    width: 156px; padding: 4px 6px; gap: 5px;
+    overflow-y: auto; background: rgba(8,10,14,.6);
+  }
+  .toolbar .btn {
+    width: auto; min-width: 0; flex: none;
+    min-height: 46px; padding: 0 4px; gap: 3px;
+    flex-direction: column; justify-content: center;
+    font-size: 10px; letter-spacing: -.01em;
+  }
+  .toolbar .btn .ic { width: 17px; height: 17px; }
+  .toolbar .btn--primary, .toolbar .btn--answer {
+    grid-column: 1 / -1; flex-direction: row; gap: 7px; font-size: 12px; min-height: 42px;
+  }
+  #app[data-mode="present"] { grid-template-rows: 1fr; grid-template-columns: 1fr; }
+  /* Presentation has no top bar, so the value gets its own slim row above
+     the board rather than floating over it. */
+  #app[data-mode="present"] { grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
+  #app[data-mode="present"] .readout {
+    position: static; transform: none; grid-row: 1; grid-column: 1;
+    padding: 3px 12px 1px;
+  }
+  #app[data-mode="present"] .readout__cap { display: inline; }
+  /* The portrait presentation size (11vw) would eat the board's height here. */
+  #app[data-mode="present"] .readout__value { font-size: clamp(24px, 9vh, 52px); }
+  #app[data-mode="present"] .stage { grid-column: 1; grid-row: 2; }
+}
+
+/* ------------------------------------------------------- sheets / modals -- */
+
+.overlay {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(4,6,9,.72);
+  backdrop-filter: blur(3px);
+  animation: fade 160ms var(--ease);
+}
+.overlay[hidden] { display: none; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+.sheet {
+  width: 100%; max-width: 480px; max-height: 92vh;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-bottom: none;
+  border-radius: 20px 20px 0 0;
+  background: linear-gradient(180deg, #171d25, #10151b);
+  box-shadow: 0 -10px 50px rgba(0,0,0,.7);
+  animation: rise 220ms var(--ease);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@keyframes rise { from { transform: translateY(22px); opacity: .4; } to { transform: none; opacity: 1; } }
+
+.sheet__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 14px 14px 8px;
+}
+.sheet__title { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: .01em; }
+.sheet__body { padding: 0 14px 14px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.sheet__actions { display: flex; gap: 8px; margin-top: 14px; }
+.sheet__actions--split { justify-content: space-between; }
+.muted { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
+
+/* --------------------------------------------------------- set number UI -- */
+
+.setnum__display {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 10px 12px; margin-bottom: 10px;
+  border: 1px solid #27313d; border-radius: 14px;
+  background: linear-gradient(180deg, #0c1016, #121820);
+}
+.setnum__digits {
+  font-size: clamp(32px, 11vw, 46px); font-weight: 800; letter-spacing: .04em;
+  color: #fff; font-variant-numeric: tabular-nums; line-height: 1.1;
+  word-break: break-all; text-align: center;
+}
+.setnum__hint { font-size: 11px; color: var(--muted); font-weight: 600; }
+.setnum__error {
+  margin: 0 0 10px; padding: 9px 11px; border-radius: 10px;
+  background: rgba(255,90,70,.12); border: 1px solid rgba(255,90,70,.34);
+  color: #ffb3a7; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+}
+.setnum__error[hidden] { display: none; }
+
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.key {
+  min-height: 56px; border: 1px solid #2c3540; border-radius: 13px;
+  background: linear-gradient(180deg, #212a35, #182029);
+  color: #eef3f9; font: inherit; font-size: 23px; font-weight: 700;
+  cursor: pointer; font-variant-numeric: tabular-nums;
+  transition: transform 80ms var(--ease), background 120ms var(--ease);
+}
+.key:active { transform: scale(.95); background: #2c3844; }
+.key--alt { background: linear-gradient(180deg, #1a2029, #141a22); color: #9fb0c2; font-size: 19px; }
+
+.bigbtn {
+  min-width: 76px; min-height: 60px;
+  border: 1px solid #2c3540; border-radius: 15px;
+  background: linear-gradient(180deg, #232c38, #19212a);
+  color: #fff; font: inherit; font-size: 30px; font-weight: 700; cursor: pointer;
+}
+.bigbtn:active { transform: scale(.95); }
+
+/* ------------------------------------------------------- form components -- */
+
+.field { margin-bottom: 16px; }
+.field--row { display: flex; gap: 10px; }
+.field__sub { flex: 1; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.field__label {
+  display: flex; align-items: baseline; gap: 7px;
+  font-size: 12px; font-weight: 700; color: var(--muted);
+  letter-spacing: .05em; text-transform: uppercase; margin-bottom: 8px;
+}
+.field__label strong { color: #fff; font-size: 15px; text-transform: none; letter-spacing: 0; }
+.field__note { display: block; margin-top: 7px; font-size: 11.5px; color: #7f8c9b; line-height: 1.45; }
+
+.input {
+  width: 100%; min-height: 46px; padding: 0 12px;
+  border: 1px solid #2c3540; border-radius: 11px;
+  background: #0f141a; color: #fff;
+  font: inherit; font-size: 16px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.range {
+  width: 100%; height: 34px; margin: 0;
+  -webkit-appearance: none; appearance: none; background: transparent;
+}
+.range::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 99px;
+  background: linear-gradient(90deg, #3a7fe0, #2b3542);
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 26px; height: 26px; margin-top: -10px; border-radius: 50%;
+  background: linear-gradient(180deg, #fff, #c9d6e4);
+  border: 1px solid #8e9bab; box-shadow: 0 2px 6px rgba(0,0,0,.5);
+}
+.range::-moz-range-track { height: 6px; border-radius: 99px; background: #2b3542; }
+.range::-moz-range-thumb {
+  width: 26px; height: 26px; border-radius: 50%; border: 1px solid #8e9bab;
+  background: #fff;
+}
+
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip {
+  min-height: 40px; padding: 0 13px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: #171d25; color: #c3cedb;
+  font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.chip[aria-pressed="true"] {
+  border-color: #3b7ddb; background: linear-gradient(180deg, #2f5fa8, #244b86); color: #fff;
+}
+.chip__swatch { display: flex; gap: 2px; }
+.chip__swatch i { width: 7px; height: 11px; border-radius: 2px; }
+
+.switches { display: grid; gap: 4px; margin-bottom: 14px; }
+.switch {
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 10px 2px; cursor: pointer;
+}
+.switch--wide { padding: 12px 11px; border: 1px solid var(--line); border-radius: 12px; background: #141a21; margin: 12px 0 0; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch__box {
+  flex: none; position: relative; width: 44px; height: 26px; border-radius: 99px;
+  background: #2a333e; border: 1px solid #39434f;
+  transition: background var(--anim) var(--ease);
+}
+.switch__box::after {
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: linear-gradient(180deg, #fff, #cdd8e4);
+  box-shadow: 0 1px 3px rgba(0,0,0,.5);
+  transition: transform var(--anim) var(--ease);
+}
+.switch input:checked + .switch__box { background: linear-gradient(180deg, #3f86f0, #2a68c8); border-color: #3b7ddb; }
+.switch input:checked + .switch__box::after { transform: translateX(18px); }
+.switch input:focus-visible + .switch__box { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch__text { font-size: 13.5px; font-weight: 650; color: #dbe4ee; line-height: 1.35; }
+.switch__text small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+
+.stepper__row { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0 10px; }
+.stepper__amount { font-size: 26px; font-weight: 800; min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper__now { text-align: center; font-size: 13px; color: var(--muted); }
+.stepper__now strong { color: #fff; font-size: 17px; font-variant-numeric: tabular-nums; }
+
+.help h3 { margin: 16px 0 5px; font-size: 14px; font-weight: 750; color: #fff; }
+.help h3:first-child { margin-top: 2px; }
+.help p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #b4c0cd; }
+.help strong { color: #fff; }
+
+/* ----------------------------------------------------------------- toast -- */
+
+.toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 14px);
+  z-index: 70; max-width: 86vw;
+  padding: 10px 16px; border-radius: 999px;
+  border: 1px solid #39434f; background: rgba(22,28,36,.97);
+  color: #e6edf5; font-size: 13px; font-weight: 650; text-align: center;
+  box-shadow: 0 8px 26px rgba(0,0,0,.55);
+  opacity: 0; pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+}
+.toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-good { border-color: rgba(42,209,127,.5); color: #b8f5d8; }
+
+/* Celebration when a practice target is matched. */
+#app.is-correct .frame {
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.22),
+    0 0 0 3px rgba(42,209,127,.75),
+    0 0 36px 6px rgba(42,209,127,.35),
+    0 22px 44px rgba(0,0,0,.55);
+}
+#app.is-correct .frame { animation: pulse 700ms var(--ease); }
+@keyframes pulse { 0%,100% { transform: none; } 40% { transform: scale(1.012); } }
+
+/* --------------------------------------------------------------- a11y --- */
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bead { transition-duration: 1ms; }
+  .overlay, .sheet { animation: none; }
+  .bead.is-landing .bead__svg { animation: none; }
+  #app.is-correct .frame { animation: none; }
+}
+
+/* Very short screens: trim chrome so the board keeps its space. */
+@media (max-height: 430px) and (orientation: portrait) {
+  .readout__value { font-size: 26px; }
+  .toolbar { padding-top: 4px; gap: 4px; }
+  .btn { min-height: 40px; }
+}
+
+/* Suppress bead animation for instant redraws (board rebuild, settings change). */
+#app.is-static .bead { transition: none !important; }
+
+/* Spare rods, right of the unit rod: beads but no place value, so their
+   label cell stays empty while still holding the strip in line. */
+.rodlabel__place.is-blank { background: none; color: transparent; }
+
+</style>
+</head>
+<body>
+
+<!-- Shared vector geometry: bead silhouette, gradients and UI icons.
+     Everything is inline so the app never requests an external asset. -->
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <!-- A faceted bicone bead, as moulded plastic abacus beads actually are:
+       a flat top where the rod passes through, a cone flaring out to a sharp
+       ridge at the equator, and a matching cone down to a flat bottom. The
+       three horizontal bands are shaded separately by hard gradient stops,
+       which is what gives the crisp facet edges. -->
+  <path id="beadBody" d="M31 2.5H69L98 27V35L69 59.5H31L2 35V27Z"/>
+  <!-- Specular streak sitting on the upper cone. -->
+  <path id="beadSpec" d="M24 20.5L39 14.5L61 14.5L76 20.5L59 18.5L41 18.5Z"/>
+  <!-- Cylindrical falloff: the bead is round, so its ends turn away from us. -->
+  <linearGradient id="beadCyl" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#000" stop-opacity=".24"/>
+    <stop offset=".11" stop-color="#000" stop-opacity=".07"/>
+    <stop offset=".32" stop-color="#fff" stop-opacity=".06"/>
+    <stop offset=".46" stop-color="#fff" stop-opacity=".11"/>
+    <stop offset=".64" stop-color="#fff" stop-opacity=".04"/>
+    <stop offset=".89" stop-color="#000" stop-opacity=".09"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".26"/>
+  </linearGradient>
+  <linearGradient id="specGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".08"/>
+  </linearGradient>
+  <g id="themeGrads"></g>
+
+  <g id="i-keypad"><circle cx="7" cy="7" r="1.9"/><circle cx="12" cy="7" r="1.9"/><circle cx="17" cy="7" r="1.9"/><circle cx="7" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="17" cy="12" r="1.9"/><circle cx="7" cy="17" r="1.9"/><circle cx="12" cy="17" r="1.9"/><circle cx="17" cy="17" r="1.9"/></g>
+  <g id="i-eye" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/></g>
+  <g id="i-eyeoff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5c1.6 0 3 .3 4.3.8M21.4 14.6c.4-.6.6-1 .6-1s-1.5-2.6-4.3-4.4"/><path d="M9.6 9.8A2.8 2.8 0 0 0 12 14.8c.8 0 1.5-.3 2-.8"/><path d="M14.7 17.9c-.9.2-1.8.3-2.7.3-6.2 0-10-6.2-10-6.2"/><path d="m3.5 3.5 17 17"/></g>
+  <g id="i-clear" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12.2A1.8 1.8 0 0 0 8.8 21h6.4A1.8 1.8 0 0 0 17 19.2L18 7"/><path d="M9.5 7V4.8c0-.5.4-.8.9-.8h3.2c.5 0 .9.3.9.8V7"/></g>
+  <g id="i-undo" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></g>
+  <g id="i-redo" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></g>
+  <g id="i-dice" fill="none" stroke-width="2" stroke-linejoin="round"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4"/><circle cx="8.4" cy="8.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.6" cy="15.6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.6" cy="8.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="8.4" cy="15.6" r="1.5" fill="currentColor" stroke="none"/></g>
+  <g id="i-target" fill="none" stroke-width="2"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></g>
+  <g id="i-step" fill="none" stroke-width="2" stroke-linecap="round"><path d="M6 4.5v6M3 7.5h6"/><path d="M15 7.5h6"/><path d="M3 16.5h6M15 13.5v6M15 16.5h6"/></g>
+  <g id="i-expand" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5H4.5A1 1 0 0 0 3.5 4.5V9"/><path d="M15 3.5h4.5a1 1 0 0 1 1 1V9"/><path d="M20.5 15v4.5a1 1 0 0 1-1 1H15"/><path d="M3.5 15v4.5a1 1 0 0 0 1 1H9"/></g>
+  <g id="i-collapse" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9H8a1 1 0 0 0 1-1V3.5"/><path d="M20.5 9H16a1 1 0 0 1-1-1V3.5"/><path d="M15 20.5V16a1 1 0 0 1 1-1h4.5"/><path d="M9 20.5V16a1 1 0 0 0-1-1H3.5"/></g>
+  <g id="i-settings" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3.5 7h11M18.5 7H21M3.5 17h3M10.5 17H21M3.5 12h8M15 12h6"/><circle cx="16.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/><circle cx="13" cy="12" r="2.2"/></g>
+  <g id="i-sound" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.4v13.2L7.2 14.5H4z"/><path d="M15.8 9.2a4 4 0 0 1 0 5.6M18.4 6.6a7.6 7.6 0 0 1 0 10.8"/></g>
+  <g id="i-mute" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.4v13.2L7.2 14.5H4z"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></g>
+  <g id="i-close" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/></g>
+  <g id="i-check" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></g>
+  <g id="i-help" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2.2-2.5 3.9"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></g>
+  <g id="i-labels" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 5.5v13M9.5 5.5v13M15 5.5v13M20.5 5.5v13"/></g>
+</defs></svg>
+
+<div id="app" data-mode="teach" data-answer="on" data-practice="off">
+
+  <header class="topbar">
+    <div class="topbar__brand">
+      <span class="dot dot--a"></span><span class="dot dot--b"></span><span class="dot dot--c"></span>
+      <span class="topbar__name">Rainbow Abacus</span>
+    </div>
+    <div class="topbar__right">
+      <button class="icon-btn" id="btnHelp" type="button" title="How to use" aria-label="How to use">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-help"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettingsTop" type="button" title="Settings" aria-label="Settings">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg>
+      </button>
+      <button class="icon-btn icon-btn--accent" id="btnPresent" type="button" title="Presentation mode" aria-label="Enter presentation mode">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-expand"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- The numeric answer. Hiding it must never touch the board state. -->
+  <section class="readout" id="readout" aria-live="polite">
+    <div class="readout__inner">
+      <span class="readout__cap">Value</span>
+      <span class="readout__value" id="readoutValue">0</span>
+      <span class="readout__hidden" id="readoutHidden" aria-label="Answer hidden">
+        <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+      </span>
+    </div>
+    <div class="readout__practice" id="practiceStrip" hidden>
+      <span class="readout__cap">Target</span>
+      <span class="practice-target" id="practiceTarget">0</span>
+      <span class="practice-state" id="practiceState">Keep going</span>
+    </div>
+  </section>
+
+  <main class="stage" id="stage">
+    <div class="board" id="board">
+      <div class="frame" id="frame">
+        <div class="well"></div>
+        <div class="deckbg deckbg--lower" id="deckbgLower"></div>
+        <div class="rods" id="rods"></div>
+        <div class="beam" id="beam"></div>
+      </div>
+      <div class="rodlabels" id="rodLabels"></div>
+    </div>
+  </main>
+
+  <nav class="toolbar" id="toolbar" aria-label="Teaching controls">
+    <button class="btn btn--primary" id="btnSetNumber" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-keypad"/></svg><span>Set Number</span>
+    </button>
+    <button class="btn btn--answer" id="btnAnswer" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-eye" id="answerIcon"/></svg><span id="answerLabel">Hide Answer</span>
+    </button>
+    <button class="btn" id="btnClear" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-clear"/></svg><span>Clear All</span>
+    </button>
+    <button class="btn btn--sm" id="btnUndo" type="button" disabled>
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg><span>Undo</span>
+    </button>
+    <button class="btn btn--sm" id="btnRedo" type="button" disabled>
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-redo"/></svg><span>Redo</span>
+    </button>
+    <button class="btn btn--sm" id="btnStep" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-step"/></svg><span>+ / -</span>
+    </button>
+    <button class="btn btn--sm" id="btnRandom" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Random</span>
+    </button>
+    <button class="btn btn--sm" id="btnPractice" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Practice</span>
+    </button>
+    <button class="btn btn--sm" id="btnSound" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-sound" id="soundIcon"/></svg><span id="soundLabel">Sound</span>
+    </button>
+    <button class="btn btn--sm" id="btnSettings" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg><span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Presentation mode: one discreet control, never over the rods. -->
+  <div class="present-ui" id="presentUi">
+    <button class="fab" id="btnPresentMenu" type="button" title="Controls" aria-label="Show controls">
+      <span class="fab__dots"><i></i><i></i><i></i></span>
+    </button>
+    <div class="present-tray" id="presentTray" hidden>
+      <button class="tray-btn tray-btn--primary" id="pSet" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-keypad"/></svg><span>Set Number</span></button>
+      <button class="tray-btn" id="pAnswer" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-eye" id="pAnswerIcon"/></svg><span id="pAnswerLabel">Hide</span></button>
+      <button class="tray-btn" id="pUndo" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg><span>Undo</span></button>
+      <button class="tray-btn" id="pRedo" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-redo"/></svg><span>Redo</span></button>
+      <button class="tray-btn" id="pClear" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-clear"/></svg><span>Clear</span></button>
+      <button class="tray-btn" id="pRandom" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Random</span></button>
+      <button class="tray-btn tray-btn--exit" id="pExit" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-collapse"/></svg><span>Exit</span></button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet__head">
+      <h2 class="sheet__title" id="sheetTitle">Title</h2>
+      <button class="icon-btn" id="sheetClose" type="button" aria-label="Close">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="sheet__body" id="sheetBody"></div>
+  </div>
+</div>
+
+<template id="tpl-setnumber">
+  <div class="setnum">
+    <div class="setnum__display">
+      <span class="setnum__digits" id="snDigits">0</span>
+      <span class="setnum__hint" id="snHint">Up to 9,999,999 on 7 rods</span>
+    </div>
+    <div class="setnum__error" id="snError" hidden></div>
+    <div class="keypad" id="keypad">
+      <button class="key" data-key="1" type="button">1</button>
+      <button class="key" data-key="2" type="button">2</button>
+      <button class="key" data-key="3" type="button">3</button>
+      <button class="key" data-key="4" type="button">4</button>
+      <button class="key" data-key="5" type="button">5</button>
+      <button class="key" data-key="6" type="button">6</button>
+      <button class="key" data-key="7" type="button">7</button>
+      <button class="key" data-key="8" type="button">8</button>
+      <button class="key" data-key="9" type="button">9</button>
+      <button class="key key--alt" data-key="clear" type="button">C</button>
+      <button class="key" data-key="0" type="button">0</button>
+      <button class="key key--alt" data-key="back" type="button">&#9003;</button>
+    </div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="snHideAfter">
+      <span class="switch__box"></span>
+      <span class="switch__text">Hide the answer after setting<small>Show the beads and let students name the number</small></span>
+    </label>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="snCancel" type="button">Cancel</button>
+      <button class="btn btn--primary btn--wide" id="snApply" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>Show on abacus</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-step">
+  <div class="stepper">
+    <p class="muted">Adjust the number by one place value at a time. Carrying and borrowing happen automatically.</p>
+    <div class="field">
+      <span class="field__label">Place value</span>
+      <div class="chips" id="stepPlaces"></div>
+    </div>
+    <div class="stepper__row">
+      <button class="bigbtn" id="stepMinus" type="button">&#8722;</button>
+      <div class="stepper__amount"><span id="stepAmount">1</span></div>
+      <button class="bigbtn" id="stepPlus" type="button">+</button>
+    </div>
+    <div class="stepper__now">Now showing <strong id="stepValue">0</strong></div>
+  </div>
+</template>
+
+<template id="tpl-random">
+  <div class="randomer">
+    <p class="muted">Generate a practice number inside a range you choose.</p>
+    <div class="field">
+      <span class="field__label">Smallest</span>
+      <input class="input" id="rndMin" type="text" inputmode="numeric" value="10">
+    </div>
+    <div class="field">
+      <span class="field__label">Largest</span>
+      <input class="input" id="rndMax" type="text" inputmode="numeric" value="999">
+    </div>
+    <div class="chips" id="rndPresets"></div>
+    <div class="setnum__error" id="rndError" hidden></div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="rndHide" checked>
+      <span class="switch__box"></span>
+      <span class="switch__text">Hide the answer<small>Beads are set, the number stays secret</small></span>
+    </label>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="rndCancel" type="button">Cancel</button>
+      <button class="btn btn--primary btn--wide" id="rndGo" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Generate</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-practice">
+  <div class="practice">
+    <p class="muted">The app picks a target and hides it. Move the beads to match it, then check.</p>
+    <div class="field">
+      <span class="field__label">Range</span>
+      <div class="chips" id="prPresets"></div>
+    </div>
+    <div class="field field--row">
+      <label class="field__sub"><span>Smallest</span><input class="input" id="prMin" type="text" inputmode="numeric" value="10"></label>
+      <label class="field__sub"><span>Largest</span><input class="input" id="prMax" type="text" inputmode="numeric" value="99"></label>
+    </div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="prAuto" checked>
+      <span class="switch__box"></span>
+      <span class="switch__text">Check automatically<small>Celebrate as soon as the beads match</small></span>
+    </label>
+    <div class="setnum__error" id="prError" hidden></div>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="prStop" type="button">Stop practice</button>
+      <button class="btn btn--primary btn--wide" id="prStart" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Start practice</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-settings">
+  <div class="settings">
+    <div class="field">
+      <span class="field__label">Rods <strong id="setRodsVal">7</strong></span>
+      <input class="range" id="setRods" type="range" min="3" max="13" step="1" value="7">
+      <span class="field__note" id="setRodsNote">Shows numbers up to 9,999,999</span>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Bead size <strong id="setSizeVal">100%</strong></span>
+      <input class="range" id="setSize" type="range" min="60" max="100" step="5" value="100">
+      <span class="field__note">100% fills the screen. Lower values add breathing room.</span>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Colour theme</span>
+      <div class="chips chips--theme" id="setThemes"></div>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Animation speed</span>
+      <div class="chips" id="setSpeeds"></div>
+    </div>
+
+    <div class="switches">
+      <label class="switch"><input type="checkbox" id="setLabels"><span class="switch__box"></span><span class="switch__text">Place-value labels<small>1, 10, 100 under each rod</small></span></label>
+      <label class="switch"><input type="checkbox" id="setDigits"><span class="switch__box"></span><span class="switch__text">Per-rod digits<small>Hidden with the answer</small></span></label>
+      <label class="switch"><input type="checkbox" id="setLeading"><span class="switch__box"></span><span class="switch__text">Leading zeros<small>Show 0000472 instead of 472</small></span></label>
+      <label class="switch"><input type="checkbox" id="setGroup"><span class="switch__box"></span><span class="switch__text">Thousands separators<small>1,234,567</small></span></label>
+      <label class="switch"><input type="checkbox" id="setSoundS"><span class="switch__box"></span><span class="switch__text">Bead click sound<small>A soft click when a bead lands</small></span></label>
+      <label class="switch"><input type="checkbox" id="setAwake"><span class="switch__box"></span><span class="switch__text">Keep screen awake<small>While the app is open, if the phone allows it</small></span></label>
+      <label class="switch"><input type="checkbox" id="setLandscape"><span class="switch__box"></span><span class="switch__text">Lock landscape in Presentation<small>Only works on phones that allow it</small></span></label>
+    </div>
+
+    <div class="sheet__actions sheet__actions--split">
+      <button class="btn btn--ghost" id="setReset" type="button">Reset to defaults</button>
+      <button class="btn btn--primary" id="setDone" type="button">Done</button>
+    </div>
+    <p class="field__note" id="storageNote" hidden></p>
+  </div>
+</template>
+
+<template id="tpl-help">
+  <div class="help">
+    <h3>Moving beads</h3>
+    <p>Tap a bead to send it to the beam or back. Or drag it up and down with your finger. The beads above or below follow, exactly like a wooden abacus.</p>
+    <h3>How it counts</h3>
+    <p>Each rod is one decimal place, units on the right. The single bead above the beam is worth <strong>5</strong>. Each of the four beads below it is worth <strong>1</strong>. A bead counts only when it touches the beam.</p>
+    <h3>Teaching with it</h3>
+    <p><strong>Set Number</strong> arranges the beads for any number you type. Turn on <em>Hide the answer after setting</em>, show the screen, and ask the class what they see. <strong>Show Answer</strong> reveals it. Hiding the answer never moves a bead.</p>
+    <h3>Presentation mode</h3>
+    <p>Makes the abacus as large as the screen allows and clears away the controls. Tap the small round button in the corner to reach Set Number, Undo and the exit button.</p>
+    <h3>Offline</h3>
+    <p>Everything runs on the phone. No internet, no server, no account. Settings are remembered on this device.</p>
+  </div>
+</template>
+
+<script>
+/* =============================================================================
+   Rainbow Abacus - core logic
+   -----------------------------------------------------------------------------
+   Pure functions only. No DOM, no browser APIs, no I/O.
+   Everything here is unit-testable and is the single source of truth for
+   counting, bead placement, interaction resolution and layout geometry.
+
+   Model
+   -----
+   A rod is { u, l }:
+       u = upper ("heaven") bead, 0 or 1, worth 5 when active
+       l = number of active lower ("earth") beads, 0..4, each worth 1
+   digit(rod) = u * 5 + l, always 0..9.
+
+   rods[0] is the LEFTMOST rod (highest place value);
+   rods[rods.length - 1] is the units rod.
+
+   Because l is capped at 4 and u at 1, the mapping digit <-> {u,l} is a
+   bijection over 0..9. That is what makes a plain digit string a lossless
+   serialisation of the whole board.
+   ========================================================================== */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) { module.exports = api; }
+  if (root) { root.AbacusCore = api; }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  var MIN_RODS = 3;
+  var MAX_RODS = 13;
+  var LOWER_BEADS = 4;   /* lower beads per rod */
+  var UPPER_VALUE = 5;   /* value of the upper bead */
+  var LOWER_SLOTS = 5;   /* lower deck is 4 beads tall + 1 bead of travel */
+
+  /* ---------------------------------------------------------------- rods -- */
+
+  function clampRodCount(n) {
+    n = Math.round(Number(n));
+    if (!isFinite(n)) { return 7; }
+    return Math.min(MAX_RODS, Math.max(MIN_RODS, n));
+  }
+
+  function makeRod(u, l) {
+    return {
+      u: u ? 1 : 0,
+      l: Math.min(LOWER_BEADS, Math.max(0, Math.round(Number(l) || 0)))
+    };
+  }
+
+  function createRods(count) {
+    count = clampRodCount(count);
+    var rods = [];
+    for (var i = 0; i < count; i++) { rods.push({ u: 0, l: 0 }); }
+    return rods;
+  }
+
+  function cloneRods(rods) {
+    var out = [];
+    for (var i = 0; i < rods.length; i++) { out.push({ u: rods[i].u, l: rods[i].l }); }
+    return out;
+  }
+
+  function rodDigit(rod) {
+    return rod.u * UPPER_VALUE + rod.l;
+  }
+
+  function digitToRod(d) {
+    d = Math.min(9, Math.max(0, Math.round(Number(d) || 0)));
+    return { u: d >= UPPER_VALUE ? 1 : 0, l: d % UPPER_VALUE };
+  }
+
+  function isValidRod(rod) {
+    return !!rod && (rod.u === 0 || rod.u === 1) &&
+      rod.l >= 0 && rod.l <= LOWER_BEADS && rod.l === Math.round(rod.l);
+  }
+
+  /* ----------------------------------------------------------- unit rod --
+     As on a physical abacus, one rod is marked as the units rod and the
+     place values climb to its LEFT. It sits in the middle of the board, so
+     the rods to its right are spare: they carry beads and can be pushed
+     about, but they are not part of the number and carry no place label.
+
+     On an even board the unit rod sits just right of centre, which leaves
+     the extra rod on the counting side where it is useful. */
+
+  function unitRodIndex(count) {
+    return Math.floor(clampRodCount(count) / 2);
+  }
+
+  /* How many rods actually carry a digit: the unit rod and all those left. */
+  function valueRods(count) {
+    return unitRodIndex(count) + 1;
+  }
+
+  /* Place value of a rod: 0 = units, 1 = tens ... A negative result means the
+     rod is to the right of the unit rod and carries no place at all. */
+  function placeOf(rodIndex, count) {
+    return unitRodIndex(count) - rodIndex;
+  }
+
+  /* The rods that get a white unit mark on the beam: the units rod itself
+     and both ends of the board. */
+  function unitDotRods(count) {
+    count = clampRodCount(count);
+    var wanted = [0, unitRodIndex(count), count - 1];
+    var out = [];
+    for (var i = 0; i < wanted.length; i++) {
+      if (out.indexOf(wanted[i]) < 0) { out.push(wanted[i]); }
+    }
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  /* -------------------------------------------------------------- values --
+     The largest number the counting rods can hold: 10^valueRods - 1. At 13
+     rods that is seven digits, comfortably inside Number.MAX_SAFE_INTEGER,
+     so plain numbers stay exact throughout and no BigInt is needed. */
+
+  function maxValueFor(count) {
+    return Math.pow(10, valueRods(count)) - 1;
+  }
+
+  function rodsValue(rods) {
+    var last = unitRodIndex(rods.length);
+    var v = 0;
+    for (var i = 0; i <= last && i < rods.length; i++) { v = v * 10 + rodDigit(rods[i]); }
+    return v;
+  }
+
+  /* Digits of `value` padded with leading zeros to `digitCount`, left to
+     right. This counts DIGITS, not rods. */
+  function digitsFor(value, digitCount) {
+    var n = Math.min(MAX_RODS, Math.max(1, Math.round(Number(digitCount) || 1)));
+    var cap = Math.pow(10, n) - 1;
+    var v = Math.max(0, Math.min(cap, Math.round(Number(value) || 0)));
+    var s = String(v);
+    while (s.length < n) { s = '0' + s; }
+    var out = [];
+    for (var i = 0; i < n; i++) { out.push(s.charCodeAt(i) - 48); }
+    return out;
+  }
+
+  /* Lays the number out on the counting rods and clears the spare ones, so
+     setting a number always produces a clean board. */
+  function rodsFromValue(value, count) {
+    count = clampRodCount(count);
+    var last = unitRodIndex(count);
+    var digits = digitsFor(value, last + 1);
+    var rods = createRods(count);
+    for (var i = 0; i <= last; i++) { rods[i] = digitToRod(digits[i]); }
+    return rods;
+  }
+
+  /* Board state <-> compact digit string, e.g. "0004702". Lossless. */
+  function serialize(rods) {
+    var s = '';
+    for (var i = 0; i < rods.length; i++) { s += String(rodDigit(rods[i])); }
+    return s;
+  }
+
+  function deserialize(str) {
+    str = String(str == null ? '' : str);
+    var rods = [];
+    for (var i = 0; i < str.length; i++) {
+      var d = str.charCodeAt(i) - 48;
+      if (d < 0 || d > 9) { return null; }
+      rods.push(digitToRod(d));
+    }
+    return rods.length ? rods : null;
+  }
+
+  /* The unit rod moves when the board is resized, so the number is carried
+     across by value rather than by position. Anything that no longer fits is
+     clamped to what the new board can hold. */
+  function resizeRods(rods, newCount) {
+    newCount = clampRodCount(newCount);
+    var value = Math.min(rodsValue(rods), maxValueFor(newCount));
+    return rodsFromValue(value, newCount);
+  }
+
+  /* ---------------------------------------------------- bead slot geometry --
+     Slot = vertical position index of a bead inside its deck, measured in
+     bead-heights from the top of that deck.
+
+     Upper deck is 2 slots tall:  0 = parked at the top (inactive)
+                                  1 = pushed down against the beam (active)
+     Lower deck is 5 slots tall:  active beads stack upward against the beam,
+                                  inactive beads rest on the frame floor, and
+                                  the one-bead gap sits between the groups. */
+
+  function upperSlot(rod) { return rod.u ? 1 : 0; }
+
+  function lowerSlot(rod, index) { return index < rod.l ? index : index + 1; }
+
+  /* ------------------------------------------------- interaction resolving --
+     Both of these return a NEW rod; they never mutate the input. `index` is
+     the bead's index within its deck, counting from the top (lower: 0..3). */
+
+  function resolveTap(rod, deck, index) {
+    if (deck === 'upper') { return { u: rod.u ? 0 : 1, l: rod.l }; }
+    /* Tapping an active lower bead releases it and everything below it;
+       tapping an inactive one pushes it and everything above it up. */
+    return { u: rod.u, l: index < rod.l ? index : index + 1 };
+  }
+
+  /* dyBeads = drag distance in bead-heights, negative = upward.
+     One formula covers all four cases:
+       drag up   on inactive -> activates through this bead
+       drag up   on active   -> no change (already against the beam)
+       drag down on active   -> releases this bead and those below it
+       drag down on inactive -> no change (already resting on the floor) */
+  function resolveDrag(rod, deck, index, dyBeads, threshold) {
+    var t = typeof threshold === 'number' ? threshold : 0.42;
+    if (deck === 'upper') {
+      if (dyBeads > t) { return { u: 1, l: rod.l }; }
+      if (dyBeads < -t) { return { u: 0, l: rod.l }; }
+      return { u: rod.u, l: rod.l };
+    }
+    var l = rod.l;
+    if (dyBeads < -t) { l = Math.max(rod.l, index + 1); }
+    else if (dyBeads > t) { l = Math.min(rod.l, index); }
+    return { u: rod.u, l: l };
+  }
+
+  /* ---------------------------------------------------- arithmetic helpers --
+     place 0 = units, 1 = tens, 2 = hundreds ... Adds with full carry by going
+     through the numeric value, then clamps to what the board can hold. */
+  function addAtPlace(rods, place, delta) {
+    var count = rods.length;
+    var step = Math.pow(10, Math.max(0, Math.round(place)));
+    var current = rodsValue(rods);
+    var max = maxValueFor(count);
+    var next = current + step * delta;
+    var clamped = Math.min(max, Math.max(0, next));
+    return {
+      rods: rodsFromValue(clamped, count),
+      value: clamped,
+      applied: clamped !== current,
+      clipped: clamped !== next
+    };
+  }
+
+  /* -------------------------------------------------------- input parsing -- */
+
+  function parseNumberInput(text, rodCount) {
+    var count = clampRodCount(rodCount);
+    var raw = String(text == null ? '' : text).trim();
+    var cleaned = raw.replace(/[\s,_]/g, '');
+    if (!cleaned.length) { return { ok: false, error: 'Enter a number first.' }; }
+    if (/^[+-]/.test(cleaned)) {
+      return { ok: false, error: 'An abacus cannot show negative numbers.' };
+    }
+    if (!/^[0-9]+$/.test(cleaned)) { return { ok: false, error: 'Use digits 0-9 only.' }; }
+    /* Compare as text before converting, so huge inputs never lose precision. */
+    var trimmed = cleaned.replace(/^0+(?=[0-9])/, '');
+    if (trimmed.length > valueRods(count)) {
+      return {
+        ok: false,
+        error: valueRods(count) + ' counting rods hold up to ' + formatNumber(maxValueFor(count), true) +
+               '. Add more rods in Settings.'
+      };
+    }
+    return { ok: true, value: Number(trimmed) };
+  }
+
+  /* ---------------------------------------------------------- formatting -- */
+
+  function formatNumber(value, group, padTo) {
+    var s = String(Math.max(0, Math.round(Number(value) || 0)));
+    if (padTo) { while (s.length < padTo) { s = '0' + s; } }
+    if (!group) { return s; }
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 === 0) { out += ','; }
+      out += s.charAt(i);
+    }
+    return out;
+  }
+
+  var PLACE_SHORT = ['1', '10', '100', '1K', '10K', '100K',
+                     '1M', '10M', '100M', '1B', '10B', '100B', '1T'];
+  var PLACE_FULL = ['units', 'tens', 'hundreds', 'thousands', 'ten thousands',
+                    'hundred thousands', 'millions', 'ten millions',
+                    'hundred millions', 'billions', 'ten billions',
+                    'hundred billions', 'trillions'];
+
+  function placeLabel(place) { return PLACE_SHORT[place] || ('1e' + place); }
+  function placeName(place) { return PLACE_FULL[place] || ('10^' + place); }
+
+  /* -------------------------------------------------------------- random -- */
+
+  function randomValue(min, max, rng) {
+    rng = rng || Math.random;
+    var lo = Math.max(0, Math.round(Number(min) || 0));
+    var hi = Math.max(lo, Math.round(Number(max) || 0));
+    return lo + Math.floor(rng() * (hi - lo + 1));
+  }
+
+  /* -------------------------------------------------------------- layout --
+     Board proportions, all expressed as multiples of the bead height so the
+     entire board scales from a single number.
+
+       bead width        1.62 x bead height  (flattened, as on the reference)
+       column pitch      1.96 x bead height
+       beam thickness    0.44 x bead height
+       frame + padding   0.62 x bead height on every side
+
+     Inner height = upper deck (2) + lower deck (5) + beam = 7.44 bead heights.
+     Total height = 7.44 + 2 x 0.62 = 8.68 bead heights. */
+
+  var R = {
+    beadAspect: 1.62,
+    colPitch: 1.82,
+    beam: 0.44,
+    inset: 0.62,
+    decks: 7
+  };
+
+  function computeLayout(availW, availH, rodCount, scale, maxStretch) {
+    var cols = clampRodCount(rodCount);
+    var s = Math.min(1, Math.max(0.45, Number(scale) || 1));
+    var w = Math.max(80, Number(availW) || 0);
+    var h = Math.max(80, Number(availH) || 0);
+
+    /* On a tall narrow screen the width runs out long before the height, so
+       the beads may grow taller than the reference proportions, bounded by
+       maxStretch. Width always stays at the exact width fit, so the
+       board can never overflow sideways and the beads stay wider than tall. */
+    var stretch = maxStretch === undefined ? 1.3 : maxStretch;
+    stretch = Math.min(1.45, Math.max(1, Number(stretch) || 1));
+
+    var perHeight = R.decks + R.beam + 2 * R.inset;      /* 8.68 */
+    var hFromWidth = w / (R.colPitch * cols + 2 * R.inset);
+    var hFromHeight = h / perHeight;
+
+    /* Natural size: the reference proportions, fitted to both axes. */
+    var natural = Math.min(240, Math.max(11, Math.min(hFromWidth, hFromHeight) * s));
+
+    /* Height may use the slack; it is still bounded by the height fit. */
+    var beadH = Math.min(hFromHeight * s, natural * stretch);
+    beadH = Math.min(240, Math.max(natural, beadH));
+
+    var beamH = Math.max(5, beadH * R.beam);
+    var inset = Math.max(4, natural * R.inset);
+    var colW = natural * R.colPitch;
+
+    return {
+      cols: cols,
+      beadH: beadH,
+      beadW: natural * R.beadAspect,
+      natural: natural,
+      colW: colW,
+      beamH: beamH,
+      inset: inset,
+      innerW: colW * cols,
+      innerH: beadH * R.decks + beamH,
+      boardW: colW * cols + inset * 2,
+      boardH: beadH * R.decks + beamH + inset * 2
+    };
+  }
+
+  /* --------------------------------------------------------------- colour --
+     Small hex helpers so every bead gradient can be derived from one base
+     colour per rod. Kept in JS rather than CSS because color-mix() is not
+     available on every Android WebView this may end up running in. */
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) { h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]; }
+    var n = parseInt(h, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function clamp255(v) { return Math.min(255, Math.max(0, Math.round(v))); }
+
+  function rgbToHex(r, g, b) {
+    return '#' + ((1 << 24) + (clamp255(r) << 16) + (clamp255(g) << 8) + clamp255(b))
+      .toString(16).slice(1);
+  }
+
+  function mix(a, b, t) {
+    var x = hexToRgb(a), y = hexToRgb(b);
+    return rgbToHex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t);
+  }
+
+  function lighten(hex, t) { return mix(hex, '#ffffff', t); }
+  function darken(hex, t) { return mix(hex, '#000000', t); }
+
+  /* Relative luminance, used to pick readable text on a coloured chip. */
+  function luminance(hex) {
+    var c = hexToRgb(hex);
+    var f = function (v) {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+
+  /* --------------------------------------------------------------- themes --
+     Colour runs cycle when there are more rods than colours, exactly as the
+     physical rainbow abacus repeats its sequence. The run is anchored to the
+     units rod so the units colour never shifts when rods are added. */
+
+  /* Two ways of colouring a board, both drawn from real abacuses:
+
+       mode 'row'     every rod is identical and the colour tells you which
+                      bead you are looking at - one cyan bead above the beam,
+                      then green, yellow, orange, red going down. This is the
+                      common school abacus and the default here.
+
+       mode 'column'  each rod carries its own colour of the rainbow, which
+                      makes place values easy to point at.
+
+     Column runs cycle when there are more rods than colours, anchored to the
+     units rod so the units colour never shifts when rods are added. */
+
+  var THEMES = {
+    rainbow: {
+      name: 'Rainbow rows',
+      mode: 'row',
+      upper: ['#2ec1e3'],
+      lower: ['#00ac3f', '#fadb00', '#fc9400', '#f70717']
+    },
+    columns: {
+      name: 'Rainbow columns',
+      mode: 'column',
+      colors: ['#a7dced', '#e6352b', '#f4751b', '#fbc707', '#28bf5a', '#2a62d6', '#6b2fb5']
+    },
+    cool: {
+      name: 'Cool rows',
+      mode: 'row',
+      upper: ['#f0c40a'],
+      lower: ['#b8f2e6', '#2bb3c0', '#2a62d6', '#5a2f8f']
+    },
+    vivid: {
+      name: 'Vivid',
+      mode: 'column',
+      colors: ['#ff2d6f', '#ff7a00', '#ffd400', '#2ee36b', '#00c6e0', '#2f6bff', '#a94bff']
+    },
+    sunset: {
+      name: 'Sunset',
+      mode: 'column',
+      colors: ['#ffd36e', '#ffa14a', '#ff6f59', '#f0427f', '#c0379c', '#8339b5', '#4a2fb0']
+    },
+    classic: {
+      name: 'Classic wood',
+      mode: 'row',
+      upper: ['#b4762a'],
+      lower: ['#d79a42', '#d79a42', '#d79a42', '#d79a42']
+    },
+    contrast: {
+      name: 'High contrast',
+      mode: 'row',
+      upper: ['#ffffff'],
+      lower: ['#19d85f', '#ffd400', '#ff8c1a', '#ff4d2e']
+    }
+  };
+
+  function themeIds() { return Object.keys(THEMES); }
+
+  function getTheme(themeId) { return THEMES[themeId] || THEMES.rainbow; }
+
+  function isRowTheme(themeId) { return getTheme(themeId).mode === 'row'; }
+
+  function rodColor(themeId, rodIndex, rodCount) {
+    var theme = getTheme(themeId);
+    if (theme.mode === 'row') { return theme.lower[0]; }
+    var colors = theme.colors;
+    var placeFromRight = rodCount - 1 - rodIndex;
+    var i = (colors.length - 1 - (placeFromRight % colors.length) + colors.length) % colors.length;
+    return colors[i];
+  }
+
+  /* The colour of one particular bead. deck is 'upper' or 'lower'; beadIndex
+     counts from the top of that deck. */
+  function beadColor(themeId, rodIndex, rodCount, deck, beadIndex) {
+    var theme = getTheme(themeId);
+    if (theme.mode !== 'row') { return rodColor(themeId, rodIndex, rodCount); }
+    var run = deck === 'upper' ? theme.upper : theme.lower;
+    var i = Math.min(Math.max(0, Math.round(beadIndex) || 0), run.length - 1);
+    return run[i];
+  }
+
+  /* The colours to show on the theme chip in Settings. */
+  function themeSwatch(themeId) {
+    var theme = getTheme(themeId);
+    if (theme.mode !== 'row') { return theme.colors.slice(); }
+    return theme.upper.concat(theme.lower);
+  }
+
+  return {
+    MIN_RODS: MIN_RODS, MAX_RODS: MAX_RODS, LOWER_BEADS: LOWER_BEADS,
+    LOWER_SLOTS: LOWER_SLOTS, UPPER_VALUE: UPPER_VALUE, RATIOS: R,
+    THEMES: THEMES, themeIds: themeIds, rodColor: rodColor,
+    beadColor: beadColor, themeSwatch: themeSwatch, isRowTheme: isRowTheme,
+    unitRodIndex: unitRodIndex, valueRods: valueRods, placeOf: placeOf,
+    unitDotRods: unitDotRods,
+    clampRodCount: clampRodCount, makeRod: makeRod, createRods: createRods,
+    cloneRods: cloneRods, rodDigit: rodDigit, digitToRod: digitToRod,
+    isValidRod: isValidRod, maxValueFor: maxValueFor, rodsValue: rodsValue,
+    digitsFor: digitsFor, rodsFromValue: rodsFromValue, serialize: serialize,
+    deserialize: deserialize, resizeRods: resizeRods, upperSlot: upperSlot,
+    lowerSlot: lowerSlot, resolveTap: resolveTap, resolveDrag: resolveDrag,
+    addAtPlace: addAtPlace, parseNumberInput: parseNumberInput,
+    formatNumber: formatNumber, placeLabel: placeLabel, placeName: placeName,
+    randomValue: randomValue, computeLayout: computeLayout,
+    hexToRgb: hexToRgb, rgbToHex: rgbToHex, mix: mix, lighten: lighten,
+    darken: darken, luminance: luminance
+  };
+});
+
+</script>
+<script>
+/* =============================================================================
+   Rainbow Abacus - application layer
+   -----------------------------------------------------------------------------
+   Owns the DOM, touch handling, dialogs, persistence and modes. All counting
+   and geometry decisions are delegated to AbacusCore so they stay testable.
+
+   Deliberately written without modern syntax (no let/const/arrow/async) so the
+   single HTML file also runs on older Android WebViews without transpiling.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var C = window.AbacusCore;
+  function $(id) { return document.getElementById(id); }
+
+  var app = $('app');
+  var rodsEl = $('rods');
+  var boardEl = $('board');
+  var stageEl = $('stage');
+  var labelsEl = $('rodLabels');
+
+  /* ------------------------------------------------------------ settings -- */
+
+  var STORE_KEY = 'rainbow-abacus.settings.v1';
+
+  var DEFAULTS = {
+    rods: 7,
+    theme: 'rainbow',
+    beadScale: 1,
+    animMs: 180,
+    labels: true,
+    digits: true,
+    leadingZeros: false,
+    group: true,
+    sound: true,
+    answer: true,
+    awake: true,
+    lockLandscape: true
+  };
+
+  var storageWorks = true;
+  var S = loadSettings();
+
+  function sanitise(raw) {
+    var s = {};
+    for (var k in DEFAULTS) {
+      if (Object.prototype.hasOwnProperty.call(DEFAULTS, k)) { s[k] = DEFAULTS[k]; }
+    }
+    if (raw && typeof raw === 'object') {
+      for (var key in DEFAULTS) {
+        if (!Object.prototype.hasOwnProperty.call(DEFAULTS, key)) { continue; }
+        var v = raw[key];
+        if (v === undefined || v === null) { continue; }
+        if (typeof DEFAULTS[key] === 'boolean') { s[key] = !!v; }
+        else if (typeof DEFAULTS[key] === 'number') {
+          var n = Number(v);
+          if (isFinite(n)) { s[key] = n; }
+        } else { s[key] = String(v); }
+      }
+    }
+    s.rods = C.clampRodCount(s.rods);
+    s.beadScale = Math.min(1, Math.max(0.6, s.beadScale));
+    s.animMs = Math.min(600, Math.max(0, Math.round(s.animMs)));
+    if (!C.THEMES[s.theme]) { s.theme = DEFAULTS.theme; }
+    return s;
+  }
+
+  /* localStorage genuinely works from a file:// page in Chrome, but a private
+     window or a locked-down WebView can still refuse it. When that happens we
+     fall back to the URL hash so a home-screen shortcut keeps its settings,
+     and we say so in Settings rather than silently losing preferences. */
+  function loadSettings() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(STORE_KEY); }
+    catch (e) { storageWorks = false; }
+    if (!raw) { raw = readHash(); }
+    var parsed = null;
+    try { parsed = raw ? JSON.parse(raw) : null; } catch (e2) { parsed = null; }
+    return sanitise(parsed);
+  }
+
+  function saveSettings() {
+    var json = JSON.stringify(S);
+    try {
+      window.localStorage.setItem(STORE_KEY, json);
+      storageWorks = true;
+      return;
+    } catch (e) { storageWorks = false; }
+    writeHash(json);
+  }
+
+  function readHash() {
+    var m = /[#&]s=([^&]+)/.exec(window.location.hash || '');
+    if (!m) { return null; }
+    try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+  }
+
+  function writeHash(json) {
+    var frag = '#s=' + encodeURIComponent(json);
+    try { window.history.replaceState(null, '', frag); }
+    catch (e) {
+      try { window.location.hash = frag; } catch (e2) { /* nothing left to try */ }
+    }
+  }
+
+  /* --------------------------------------------------------------- state -- */
+
+  var rods = C.createRods(S.rods);
+  var past = [];
+  var future = [];
+  var layout = C.computeLayout(360, 300, S.rods, S.beadScale);
+
+  var practice = { on: false, target: 0, auto: true, min: 10, max: 99, solved: false };
+  var stepPlace = 0;
+
+  var HISTORY_LIMIT = 250;
+
+  function snapshot() { return C.serialize(rods); }
+
+  function commit(before) {
+    var after = snapshot();
+    if (after === before) { return false; }
+    past.push(before);
+    if (past.length > HISTORY_LIMIT) { past.shift(); }
+    future.length = 0;
+    return true;
+  }
+
+  function restore(serialised, animate) {
+    var next = C.deserialize(serialised);
+    if (!next) { return; }
+    if (next.length !== rods.length) {
+      S.rods = next.length;
+      saveSettings();
+      rods = next;
+      buildBoard();
+      applyLayout();
+    } else {
+      rods = next;
+    }
+    render(animate !== false);
+  }
+
+  function undo() {
+    if (!past.length) { return; }
+    future.push(snapshot());
+    restore(past.pop(), true);
+    Sound.click();
+  }
+
+  function redo() {
+    if (!future.length) { return; }
+    past.push(snapshot());
+    restore(future.pop(), true);
+    Sound.click();
+  }
+
+  /* --------------------------------------------------------------- sound -- */
+
+  var Sound = (function () {
+    var ctx = null;
+    var last = 0;
+
+    function ensure() {
+      if (!S.sound) { return null; }
+      if (!ctx) {
+        var Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) { return null; }
+        try { ctx = new Ctor(); } catch (e) { return null; }
+      }
+      if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e2) { /* ignore */ } }
+      return ctx;
+    }
+
+    function tone(freq, drop, peak, len, type) {
+      var c = ensure();
+      if (!c) { return; }
+      var t = c.currentTime;
+      var osc = c.createOscillator();
+      var gain = c.createGain();
+      osc.type = type || 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(drop, t + len * 0.7);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(t);
+      osc.stop(t + len + 0.02);
+    }
+
+    return {
+      unlock: ensure,
+      click: function () {
+        var now = Date.now();
+        if (now - last < 35) { return; }   /* keep fast drags from buzzing */
+        last = now;
+        tone(760, 230, 0.16, 0.075, 'triangle');
+      },
+      chime: function () {
+        tone(880, 870, 0.14, 0.16, 'sine');
+        window.setTimeout(function () { tone(1320, 1310, 0.12, 0.22, 'sine'); }, 90);
+      }
+    };
+  })();
+
+  /* ------------------------------------------------------- board building -- */
+
+  function gradientId(hex) { return 'bg' + hex.replace('#', ''); }
+
+  /* Facet shading in a single gradient. The bead is three horizontal bands -
+     upper cone, equator ridge, lower cone - so a vertical gradient with a
+     repeated offset ("hard stop") at each boundary produces crisp facet edges
+     without needing a separate element per facet. The 0.43 and 0.57 offsets
+     are where the cones meet the ridge in the bead path. */
+  function facetGradient(c) {
+    return '<linearGradient id="' + gradientId(c) + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + C.lighten(c, 0.20) + '"/>' +
+        '<stop offset="0.17" stop-color="' + C.lighten(c, 0.34) + '"/>' +
+        '<stop offset="0.43" stop-color="' + C.lighten(c, 0.02) + '"/>' +
+        '<stop offset="0.43" stop-color="' + C.lighten(c, 0.44) + '"/>' +
+        '<stop offset="0.50" stop-color="' + C.lighten(c, 0.16) + '"/>' +
+        '<stop offset="0.57" stop-color="' + C.darken(c, 0.02) + '"/>' +
+        '<stop offset="0.57" stop-color="' + C.darken(c, 0.15) + '"/>' +
+        '<stop offset="0.87" stop-color="' + C.darken(c, 0.33) + '"/>' +
+        '<stop offset="1" stop-color="' + C.darken(c, 0.20) + '"/>' +
+      '</linearGradient>';
+  }
+
+  /* One gradient per distinct bead colour, whether the theme colours by rod
+     or by row. */
+  function buildGradients() {
+    var seen = {};
+    var out = '';
+    for (var r = 0; r < S.rods; r++) {
+      for (var b = 0; b <= C.LOWER_BEADS; b++) {
+        var deck = b === 0 ? 'upper' : 'lower';
+        var idx = b === 0 ? 0 : b - 1;
+        var c = C.beadColor(S.theme, r, S.rods, deck, idx);
+        if (seen[c]) { continue; }
+        seen[c] = true;
+        out += facetGradient(c);
+      }
+    }
+    $('themeGrads').innerHTML = out;
+  }
+
+  /* One bead: the faceted body, a cylindrical falloff so the ends turn away,
+     a specular streak on the upper cone, a dark outline for definition and
+     the two holes where the rod passes through. */
+  function beadMarkup(rodIndex, deck, index) {
+    var colour = C.beadColor(S.theme, rodIndex, S.rods, deck, index);
+    return '<div class="bead" data-rod="' + rodIndex + '" data-deck="' + deck +
+           '" data-index="' + index + '" style="--slot:0">' +
+      '<svg class="bead__svg" viewBox="0 0 100 62" preserveAspectRatio="none" aria-hidden="true">' +
+        '<use href="#beadBody" fill="url(#' + gradientId(colour) + ')"></use>' +
+        '<use href="#beadBody" fill="url(#beadCyl)"></use>' +
+        '<use href="#beadSpec" fill="url(#specGrad)"></use>' +
+        '<use href="#beadBody" fill="none" stroke="rgba(0,0,0,0.42)" stroke-width="1.1"></use>' +
+        '<path d="M31 3.2H69" stroke="rgba(255,255,255,0.22)" stroke-width="1" fill="none"></path>' +
+        '<ellipse cx="50" cy="3.4" rx="7.4" ry="2" fill="rgba(0,0,0,0.42)"></ellipse>' +
+        '<ellipse cx="50" cy="58.6" rx="7.4" ry="2" fill="rgba(0,0,0,0.30)"></ellipse>' +
+      '</svg>' +
+    '</div>';
+  }
+
+  function buildBoard() {
+    buildGradients();
+    var html = '';
+    for (var r = 0; r < S.rods; r++) {
+      html += '<div class="rod" data-rod="' + r + '">' +
+                '<div class="wire"></div>' +
+                '<div class="deck deck--upper">' + beadMarkup(r, 'upper', 0) + '</div>' +
+                '<div class="deck deck--lower">';
+      for (var b = 0; b < C.LOWER_BEADS; b++) { html += beadMarkup(r, 'lower', b); }
+      html += '</div></div>';
+    }
+    rodsEl.innerHTML = html;
+
+    /* Place labels only exist for the unit rod and those to its left; the
+       spare rods on the right keep an empty cell so the strip stays aligned. */
+    var lab = "";
+    for (var i = 0; i < S.rods; i++) {
+      var place = C.placeOf(i, S.rods);
+      var isSpare = place < 0;
+      lab += '<div class="rodlabel' + (isSpare ? ' is-spare' : '') + '">' +
+               '<span class="rodlabel__digit" data-digit="' + i + '"></span>' +
+               '<span class="rodlabel__place' + (isSpare ? ' is-blank' : '') + '">' +
+                 (isSpare ? '' : C.placeLabel(place)) +
+               '</span>' +
+             '</div>';
+    }
+    labelsEl.innerHTML = lab;
+
+    /* White unit marks on the beam: the units rod and both ends. */
+    var dots = C.unitDotRods(S.rods);
+    var dotHtml = "";
+    for (var d = 0; d < dots.length; d++) {
+      dotHtml += '<i class="beam-dot" style="--i:' + dots[d] + '"></i>';
+    }
+    $("beam").innerHTML = dotHtml;
+
+    boardEl.style.setProperty('--cols', String(S.rods));
+    syncBeads(false);
+  }
+
+  /* ------------------------------------------------------------ rendering -- */
+
+  function syncBeads(animate) {
+    if (!animate) { app.classList.add('is-static'); }
+    var beads = rodsEl.querySelectorAll('.bead');
+    for (var i = 0; i < beads.length; i++) {
+      var el = beads[i];
+      var r = +el.getAttribute('data-rod');
+      var deck = el.getAttribute('data-deck');
+      var idx = +el.getAttribute('data-index');
+      var rod = rods[r];
+      if (!rod) { continue; }
+      var slot = deck === 'upper' ? C.upperSlot(rod) : C.lowerSlot(rod, idx);
+      var active = deck === 'upper' ? rod.u === 1 : idx < rod.l;
+      el.style.setProperty('--slot', String(slot));
+      if (active) { el.classList.add('is-active'); } else { el.classList.remove('is-active'); }
+    }
+    if (!animate) {
+      /* Force a reflow so the new positions are committed without animating. */
+      void rodsEl.offsetHeight;
+      app.classList.remove('is-static');
+    }
+  }
+
+  function syncReadout() {
+    var value = C.rodsValue(rods);
+    var counting = C.valueRods(S.rods);
+    $('readoutValue').textContent =
+      C.formatNumber(value, S.group, S.leadingZeros ? counting : 0);
+
+    /* Digits come straight off the rods, so the strip can never disagree with
+       the beads. Rods right of the unit rod show nothing: they hold no place. */
+    var unit = C.unitRodIndex(S.rods);
+    var firstSignificant = 0;
+    while (firstSignificant < unit && C.rodDigit(rods[firstSignificant]) === 0) {
+      firstSignificant++;
+    }
+    var cells = labelsEl.querySelectorAll('.rodlabel__digit');
+    for (var i = 0; i < cells.length; i++) {
+      if (i > unit) {
+        cells[i].textContent = '';
+        cells[i].classList.remove('is-zero');
+        continue;
+      }
+      var digit = C.rodDigit(rods[i]);
+      var show = S.leadingZeros || i >= firstSignificant;
+      cells[i].textContent = show ? String(digit) : '';
+      if (digit === 0) { cells[i].classList.add('is-zero'); }
+      else { cells[i].classList.remove('is-zero'); }
+    }
+    checkPractice();
+  }
+
+  function render(animate) {
+    syncBeads(animate !== false);
+    syncReadout();
+    updateButtons();
+  }
+
+  /* --------------------------------------------------------------- layout --
+     Two passes: the first sizes the board assuming no label strip, the second
+     subtracts the strip height that bead size implies. One iteration is enough
+     for the result to be stable. */
+
+  function applyLayout() {
+    /* Never trust a stale stage width: the viewport is the hard ceiling. */
+    var viewW = Math.max(80, document.documentElement.clientWidth);
+    var availW = Math.max(80, Math.min(stageEl.clientWidth, viewW) - 10);
+    var availH = Math.max(80, stageEl.clientHeight - 8);
+    var showStrip = S.labels || S.digits;
+
+    var first = C.computeLayout(availW, availH, S.rods, S.beadScale);
+    var labelH = showStrip
+      ? Math.min(58, Math.max(24, Math.round(first.beadH * 1.05 + 9)))
+      : 0;
+    var L = C.computeLayout(availW, Math.max(80, availH - labelH), S.rods, S.beadScale);
+    layout = L;
+
+    var px = function (n) { return n.toFixed(2) + 'px'; };
+    boardEl.style.setProperty('--bead-h', px(L.beadH));
+    boardEl.style.setProperty('--bead-w', px(L.beadW));
+    boardEl.style.setProperty('--col-w', px(L.colW));
+    boardEl.style.setProperty('--beam-h', px(L.beamH));
+    boardEl.style.setProperty('--inset', px(L.inset));
+    boardEl.style.setProperty('--board-w', px(L.boardW));
+    boardEl.style.setProperty('--board-h', px(L.boardH));
+    boardEl.style.setProperty('--cols', String(S.rods));
+    boardEl.style.setProperty('--label-h', px(labelH));
+    labelsEl.hidden = !showStrip;
+    labelsEl.style.display = showStrip ? '' : 'none';
+
+    var places = labelsEl.querySelectorAll('.rodlabel__place');
+    for (var i = 0; i < places.length; i++) {
+      places[i].style.display = S.labels ? '' : 'none';
+    }
+    var cells = labelsEl.querySelectorAll('.rodlabel__digit');
+    for (var j = 0; j < cells.length; j++) {
+      cells[j].style.display = S.digits ? '' : 'none';
+    }
+  }
+
+  function applyAnimationSpeed() {
+    document.documentElement.style.setProperty('--anim', S.animMs + 'ms');
+  }
+
+  /* ---------------------------------------------------------- interaction --
+     Pointer Events cover mouse, pen and touch with one code path. The board
+     sets touch-action:none so Android never steals the gesture for scrolling. */
+
+  var drag = null;
+
+  function beadFrom(target) {
+    var node = target;
+    while (node && node !== rodsEl) {
+      if (node.classList && node.classList.contains('bead')) { return node; }
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function onPointerDown(e) {
+    if (drag) { return; }                       /* ignore extra fingers */
+    var el = beadFrom(e.target);
+    if (!el) { return; }
+    e.preventDefault();
+    Sound.unlock();
+
+    var r = +el.getAttribute('data-rod');
+    drag = {
+      id: e.pointerId,
+      el: el,
+      rod: r,
+      deck: el.getAttribute('data-deck'),
+      index: +el.getAttribute('data-index'),
+      startY: e.clientY,
+      startRod: { u: rods[r].u, l: rods[r].l },
+      before: snapshot()
+    };
+    el.classList.add('is-dragging');
+    try { rodsEl.setPointerCapture(e.pointerId); } catch (err) { /* older engines */ }
+  }
+
+  function onPointerMove(e) {
+    if (!drag || e.pointerId !== drag.id) { return; }
+    e.preventDefault();
+    var dy = (e.clientY - drag.startY) / Math.max(1, layout.beadH);
+    var next = C.resolveDrag(drag.startRod, drag.deck, drag.index, dy);
+    var cur = rods[drag.rod];
+    if (next.u !== cur.u || next.l !== cur.l) {
+      rods[drag.rod] = next;
+      syncBeads(true);
+      syncReadout();
+      Sound.click();
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!drag || e.pointerId !== drag.id) { return; }
+    var d = drag;
+    drag = null;
+    d.el.classList.remove('is-dragging');
+    try { rodsEl.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+
+    /* A short movement counts as a tap, which is far more forgiving on a
+       phone than demanding a perfectly still finger. */
+    var travelled = Math.abs(e.clientY - d.startY);
+    if (travelled < Math.max(9, layout.beadH * 0.3)) {
+      rods[d.rod] = C.resolveTap(d.startRod, d.deck, d.index);
+    }
+
+    if (commit(d.before)) {
+      syncBeads(true);
+      syncReadout();
+      Sound.click();
+      flash(d.el);
+    } else {
+      syncBeads(true);
+    }
+    updateButtons();
+  }
+
+  function onPointerCancel(e) {
+    if (!drag || e.pointerId !== drag.id) { return; }
+    var d = drag;
+    drag = null;
+    d.el.classList.remove('is-dragging');
+    restore(d.before, true);   /* an interrupted gesture changes nothing */
+  }
+
+  function flash(el) {
+    if (!S.animMs) { return; }
+    el.classList.add('is-landing');
+    window.setTimeout(function () { el.classList.remove('is-landing'); }, 280);
+  }
+
+  rodsEl.addEventListener('pointerdown', onPointerDown);
+  rodsEl.addEventListener('pointermove', onPointerMove);
+  rodsEl.addEventListener('pointerup', onPointerUp);
+  rodsEl.addEventListener('pointercancel', onPointerCancel);
+  /* Safety net in case pointer capture was refused and the finger left the board. */
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+  rodsEl.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  rodsEl.addEventListener('dragstart', function (e) { e.preventDefault(); });
+
+  /* ------------------------------------------------------------- actions -- */
+
+  function setValue(value, options) {
+    options = options || {};
+    var before = snapshot();
+    rods = C.rodsFromValue(value, S.rods);
+    commit(before);
+    render(true);
+    if (options.hideAnswer === true) { setAnswerVisible(false); }
+    else if (options.hideAnswer === false) { setAnswerVisible(true); }
+    if (!options.silent) { Sound.click(); }
+  }
+
+  function clearAll() {
+    if (C.rodsValue(rods) === 0) {
+      toast('The abacus is already at zero');
+      return;
+    }
+    var before = snapshot();
+    rods = C.createRods(S.rods);
+    commit(before);
+    render(true);
+    Sound.click();
+    toast('Cleared to zero');
+  }
+
+  function setAnswerVisible(visible) {
+    S.answer = !!visible;
+    saveSettings();
+    app.setAttribute('data-answer', S.answer ? 'on' : 'off');
+    updateButtons();
+  }
+
+  function toggleAnswer() { setAnswerVisible(!S.answer); }
+
+  function setRodCount(count) {
+    count = C.clampRodCount(count);
+    if (count === S.rods) { return; }
+    var before = snapshot();
+    S.rods = count;
+    rods = C.resizeRods(rods, count);
+    saveSettings();
+    buildBoard();
+    applyLayout();
+    commit(before);
+    render(false);
+  }
+
+  function updateButtons() {
+    $('btnUndo').disabled = past.length === 0;
+    $('btnRedo').disabled = future.length === 0;
+    $('pUndo').disabled = past.length === 0;
+    $('pRedo').disabled = future.length === 0;
+
+    var hidden = !S.answer;
+    $('answerLabel').textContent = hidden ? 'Show Answer' : 'Hide Answer';
+    $('answerIcon').setAttribute('href', hidden ? '#i-eyeoff' : '#i-eye');
+    $('pAnswerLabel').textContent = hidden ? 'Show' : 'Hide';
+    $('pAnswerIcon').setAttribute('href', hidden ? '#i-eyeoff' : '#i-eye');
+    $('btnAnswer').setAttribute('aria-pressed', hidden ? 'true' : 'false');
+
+    $('soundLabel').textContent = S.sound ? 'Sound' : 'Muted';
+    $('soundIcon').setAttribute('href', S.sound ? '#i-sound' : '#i-mute');
+
+    $('btnPractice').setAttribute('aria-pressed', practice.on ? 'true' : 'false');
+  }
+
+  var toastTimer = 0;
+  function toast(message, good) {
+    var el = $('toast');
+    el.textContent = message;
+    el.classList.add('is-on');
+    if (good) { el.classList.add('is-good'); } else { el.classList.remove('is-good'); }
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { el.classList.remove('is-on'); }, 2200);
+  }
+
+  /* ------------------------------------------------------------ practice -- */
+
+  function startPractice(min, max, auto) {
+    practice.on = true;
+    practice.min = min;
+    practice.max = max;
+    practice.auto = auto;
+    practice.solved = false;
+    newTarget();
+    app.setAttribute('data-practice', 'on');
+    $('practiceStrip').hidden = false;
+    updateButtons();
+  }
+
+  function newTarget() {
+    var before = snapshot();
+    practice.target = C.randomValue(practice.min, practice.max);
+    practice.solved = false;
+    rods = C.createRods(S.rods);
+    commit(before);
+    $('practiceTarget').textContent = C.formatNumber(practice.target, S.group);
+    render(true);
+  }
+
+  function stopPractice() {
+    practice.on = false;
+    practice.solved = false;
+    app.setAttribute('data-practice', 'off');
+    $('practiceStrip').hidden = true;
+    app.classList.remove('is-correct');
+    updateButtons();
+  }
+
+  function checkPractice() {
+    if (!practice.on) { return; }
+    var matched = C.rodsValue(rods) === practice.target;
+    var stateEl = $('practiceState');
+    stateEl.textContent = matched ? 'Correct' : 'Keep going';
+    if (matched) { stateEl.classList.add('is-ok'); } else { stateEl.classList.remove('is-ok'); }
+
+    if (matched && !practice.solved && practice.auto) {
+      practice.solved = true;
+      celebrate();
+    }
+    if (!matched) { practice.solved = false; }
+  }
+
+  function celebrate() {
+    app.classList.add('is-correct');
+    Sound.chime();
+    toast('Correct - that is ' + C.formatNumber(practice.target, S.group), true);
+    window.setTimeout(function () { app.classList.remove('is-correct'); }, 1400);
+  }
+
+  /* -------------------------------------------------------------- sheets -- */
+
+  var overlay = $('overlay');
+  var sheetBody = $('sheetBody');
+  var activeSheet = null;
+  var keyHandler = null;
+
+  function openSheet(name, title, setup) {
+    closeSheet();
+    var tpl = $('tpl-' + name);
+    sheetBody.innerHTML = '';
+    sheetBody.appendChild(tpl.content.cloneNode(true));
+    $('sheetTitle').textContent = title;
+    overlay.hidden = false;
+    activeSheet = name;
+    if (setup) { setup(); }
+  }
+
+  function closeSheet() {
+    if (!activeSheet) { return; }
+    overlay.hidden = true;
+    sheetBody.innerHTML = '';
+    activeSheet = null;
+    keyHandler = null;
+  }
+
+  overlay.addEventListener('pointerdown', function (e) {
+    if (e.target === overlay) { closeSheet(); }
+  });
+  $('sheetClose').addEventListener('click', closeSheet);
+
+  /* ---------------------------------------------------------- set number -- */
+
+  function openSetNumber() {
+    var entry = '';
+    openSheet('setnumber', 'Set Number', function () {
+      var digitsEl = $('snDigits');
+      var errEl = $('snError');
+      $('snHint').textContent =
+        'Up to ' + C.formatNumber(C.maxValueFor(S.rods), true) + ' on ' +
+        C.valueRods(S.rods) + ' counting rods';
+      $('snHideAfter').checked = !S.answer;
+
+      function paint() {
+        digitsEl.textContent = entry.length
+          ? C.formatNumber(Number(entry), S.group)
+          : '0';
+        errEl.hidden = true;
+      }
+
+      function push(ch) {
+        if (entry.length >= 16) { return; }
+        if (entry === '0') { entry = ''; }
+        entry += ch;
+        paint();
+      }
+
+      function apply() {
+        var parsed = C.parseNumberInput(entry.length ? entry : '0', S.rods);
+        if (!parsed.ok) {
+          errEl.textContent = parsed.error;
+          errEl.hidden = false;
+          return;
+        }
+        var hide = $('snHideAfter').checked;
+        if (practice.on) { stopPractice(); }
+        setValue(parsed.value, { hideAnswer: hide });
+        closeSheet();
+        toast(hide
+          ? 'Set - answer hidden'
+          : 'Showing ' + C.formatNumber(parsed.value, S.group));
+      }
+
+      $('keypad').addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('.key') : null;
+        if (!btn) { return; }
+        var k = btn.getAttribute('data-key');
+        Sound.unlock();
+        if (k === 'clear') { entry = ''; paint(); }
+        else if (k === 'back') { entry = entry.slice(0, -1); paint(); }
+        else { push(k); }
+      });
+
+      $('snApply').addEventListener('click', apply);
+      $('snCancel').addEventListener('click', closeSheet);
+
+      keyHandler = function (e) {
+        if (e.key >= '0' && e.key <= '9') { push(e.key); e.preventDefault(); }
+        else if (e.key === 'Backspace') { entry = entry.slice(0, -1); paint(); e.preventDefault(); }
+        else if (e.key === 'Enter') { apply(); e.preventDefault(); }
+      };
+      paint();
+    });
+  }
+
+  /* -------------------------------------------------------------- random -- */
+
+  function openRandom() {
+    openSheet('random', 'Random Number', function () {
+      var minEl = $('rndMin');
+      var maxEl = $('rndMax');
+      var errEl = $('rndError');
+      var cap = C.maxValueFor(S.rods);
+
+      var presets = [[0, 9, '1 digit'], [10, 99, '2 digits'], [100, 999, '3 digits'],
+                     [1000, 9999, '4 digits'], [0, cap, 'Full board']];
+      var html = '';
+      for (var i = 0; i < presets.length; i++) {
+        if (presets[i][1] > cap) { continue; }
+        html += '<button class="chip" type="button" data-min="' + presets[i][0] +
+                '" data-max="' + presets[i][1] + '">' + presets[i][2] + '</button>';
+      }
+      $('rndPresets').innerHTML = html;
+      $('rndPresets').addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.chip') : null;
+        if (!chip) { return; }
+        minEl.value = chip.getAttribute('data-min');
+        maxEl.value = chip.getAttribute('data-max');
+        errEl.hidden = true;
+      });
+
+      $('rndHide').checked = !S.answer;
+
+      $('rndGo').addEventListener('click', function () {
+        var lo = C.parseNumberInput(minEl.value, S.rods);
+        var hi = C.parseNumberInput(maxEl.value, S.rods);
+        if (!lo.ok || !hi.ok) {
+          errEl.textContent = (lo.ok ? hi.error : lo.error);
+          errEl.hidden = false;
+          return;
+        }
+        if (lo.value > hi.value) {
+          errEl.textContent = 'The smallest value must not be larger than the largest.';
+          errEl.hidden = false;
+          return;
+        }
+        if (practice.on) { stopPractice(); }
+        var hide = $('rndHide').checked;
+        setValue(C.randomValue(lo.value, hi.value), { hideAnswer: hide });
+        closeSheet();
+        toast(hide ? 'Random number set - answer hidden' : 'Random number set');
+      });
+      $('rndCancel').addEventListener('click', closeSheet);
+    });
+  }
+
+  /* ------------------------------------------------------------ practice -- */
+
+  function openPractice() {
+    openSheet('practice', 'Practice Mode', function () {
+      var minEl = $('prMin');
+      var maxEl = $('prMax');
+      var errEl = $('prError');
+      var cap = C.maxValueFor(S.rods);
+      minEl.value = practice.min;
+      maxEl.value = practice.max;
+      $('prAuto').checked = practice.auto;
+
+      var presets = [[0, 9, '0-9'], [10, 99, '10-99'], [100, 999, '100-999'],
+                     [1000, 9999, '1000-9999']];
+      var html = '';
+      for (var i = 0; i < presets.length; i++) {
+        if (presets[i][1] > cap) { continue; }
+        html += '<button class="chip" type="button" data-min="' + presets[i][0] +
+                '" data-max="' + presets[i][1] + '">' + presets[i][2] + '</button>';
+      }
+      $('prPresets').innerHTML = html;
+      $('prPresets').addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.chip') : null;
+        if (!chip) { return; }
+        minEl.value = chip.getAttribute('data-min');
+        maxEl.value = chip.getAttribute('data-max');
+        errEl.hidden = true;
+      });
+
+      $('prStart').addEventListener('click', function () {
+        var lo = C.parseNumberInput(minEl.value, S.rods);
+        var hi = C.parseNumberInput(maxEl.value, S.rods);
+        if (!lo.ok || !hi.ok) {
+          errEl.textContent = lo.ok ? hi.error : lo.error;
+          errEl.hidden = false;
+          return;
+        }
+        if (lo.value > hi.value) {
+          errEl.textContent = 'The smallest value must not be larger than the largest.';
+          errEl.hidden = false;
+          return;
+        }
+        startPractice(lo.value, hi.value, $('prAuto').checked);
+        closeSheet();
+        toast('Target set - move the beads to match');
+      });
+
+      $('prStop').addEventListener('click', function () {
+        stopPractice();
+        closeSheet();
+        toast('Practice stopped');
+      });
+    });
+  }
+
+  /* ----------------------------------------------------- increment sheet -- */
+
+  function openStep() {
+    openSheet('step', 'Increase or Decrease', function () {
+      var placesEl = $('stepPlaces');
+      var amountEl = $('stepAmount');
+      var valueEl = $('stepValue');
+
+      function paintPlaces() {
+        var html = '';
+        for (var p = 0; p < C.valueRods(S.rods); p++) {
+          html += '<button class="chip" type="button" data-place="' + p +
+                  '" aria-pressed="' + (p === stepPlace ? 'true' : 'false') + '">' +
+                  C.placeLabel(p) + '</button>';
+        }
+        placesEl.innerHTML = html;
+        amountEl.textContent = C.formatNumber(Math.pow(10, stepPlace), S.group);
+        valueEl.textContent = C.formatNumber(C.rodsValue(rods), S.group);
+      }
+
+      if (stepPlace >= C.valueRods(S.rods)) { stepPlace = 0; }
+
+      placesEl.addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.chip') : null;
+        if (!chip) { return; }
+        stepPlace = +chip.getAttribute('data-place');
+        paintPlaces();
+      });
+
+      function bump(delta) {
+        var before = snapshot();
+        var result = C.addAtPlace(rods, stepPlace, delta);
+        if (!result.applied) {
+          toast(delta > 0 ? 'Already at the highest number these rods can show'
+                          : 'Already at zero');
+          return;
+        }
+        rods = result.rods;
+        commit(before);
+        render(true);
+        Sound.click();
+        paintPlaces();
+      }
+
+      $('stepPlus').addEventListener('click', function () { bump(1); });
+      $('stepMinus').addEventListener('click', function () { bump(-1); });
+      paintPlaces();
+    });
+  }
+
+  /* ------------------------------------------------------------ settings -- */
+
+  var SPEEDS = [[0, 'Off'], [110, 'Fast'], [180, 'Normal'], [320, 'Slow']];
+
+  function openSettings() {
+    openSheet('settings', 'Settings', function () {
+      var rodsRange = $('setRods');
+      var sizeRange = $('setSize');
+
+      function paintRods() {
+        $('setRodsVal').textContent = S.rods;
+        $('setRodsNote').textContent =
+          'Counts on ' + C.valueRods(S.rods) + ' rods, up to ' +
+          C.formatNumber(C.maxValueFor(S.rods), true);
+      }
+
+      rodsRange.value = S.rods;
+      paintRods();
+      rodsRange.addEventListener('input', function () {
+        setRodCount(+rodsRange.value);
+        paintRods();
+      });
+
+      sizeRange.value = Math.round(S.beadScale * 100);
+      $('setSizeVal').textContent = Math.round(S.beadScale * 100) + '%';
+      sizeRange.addEventListener('input', function () {
+        S.beadScale = (+sizeRange.value) / 100;
+        $('setSizeVal').textContent = sizeRange.value + '%';
+        saveSettings();
+        applyLayout();
+      });
+
+      var themeHtml = '';
+      var ids = C.themeIds();
+      for (var i = 0; i < ids.length; i++) {
+        var th = C.THEMES[ids[i]];
+        var swatch = C.themeSwatch(ids[i]);
+        var sw = "";
+        for (var k = 0; k < swatch.length; k += 1) {
+          sw += '<i style="background:' + swatch[k] + '"></i>';
+        }
+        themeHtml += '<button class="chip" type="button" data-theme="' + ids[i] +
+                     '" aria-pressed="' + (ids[i] === S.theme ? 'true' : 'false') + '">' +
+                     '<span class="chip__swatch">' + sw + '</span>' + th.name + '</button>';
+      }
+      $('setThemes').innerHTML = themeHtml;
+      $('setThemes').addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.chip') : null;
+        if (!chip) { return; }
+        S.theme = chip.getAttribute('data-theme');
+        saveSettings();
+        /* Bead markup carries its colour in the gradient id, so a theme
+           change needs the beads rebuilt, not just new gradients. */
+        buildBoard();
+        syncReadout();
+        var all = $('setThemes').querySelectorAll('.chip');
+        for (var n = 0; n < all.length; n++) {
+          all[n].setAttribute('aria-pressed',
+            all[n].getAttribute('data-theme') === S.theme ? 'true' : 'false');
+        }
+      });
+
+      var speedHtml = '';
+      for (var s = 0; s < SPEEDS.length; s++) {
+        speedHtml += '<button class="chip" type="button" data-speed="' + SPEEDS[s][0] +
+                     '" aria-pressed="' + (SPEEDS[s][0] === S.animMs ? 'true' : 'false') +
+                     '">' + SPEEDS[s][1] + '</button>';
+      }
+      $('setSpeeds').innerHTML = speedHtml;
+      $('setSpeeds').addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.chip') : null;
+        if (!chip) { return; }
+        S.animMs = +chip.getAttribute('data-speed');
+        saveSettings();
+        applyAnimationSpeed();
+        var all = $('setSpeeds').querySelectorAll('.chip');
+        for (var n = 0; n < all.length; n++) {
+          all[n].setAttribute('aria-pressed',
+            +all[n].getAttribute('data-speed') === S.animMs ? 'true' : 'false');
+        }
+      });
+
+      bindSwitch('setLabels', 'labels', function () { applyLayout(); });
+      bindSwitch('setDigits', 'digits', function () { applyLayout(); syncReadout(); });
+      bindSwitch('setLeading', 'leadingZeros', syncReadout);
+      bindSwitch('setGroup', 'group', function () { syncReadout(); });
+      bindSwitch('setSoundS', 'sound', function () { updateButtons(); if (S.sound) { Sound.unlock(); } });
+      bindSwitch('setAwake', 'awake', applyWakeLock);
+      bindSwitch('setLandscape', 'lockLandscape', null);
+
+      if (!storageWorks) {
+        var note = $('storageNote');
+        note.hidden = false;
+        note.textContent = 'This browser will not let the page save settings locally, ' +
+          'so they are kept in the address bar instead. Add the page to your home ' +
+          'screen to keep them.';
+      }
+
+      $('setDone').addEventListener('click', closeSheet);
+      $('setReset').addEventListener('click', function () {
+        S = sanitise(null);
+        saveSettings();
+        applyAll();
+        closeSheet();
+        toast('Settings reset');
+      });
+    });
+  }
+
+  function bindSwitch(id, key, after) {
+    var el = $(id);
+    if (!el) { return; }
+    el.checked = !!S[key];
+    el.addEventListener('change', function () {
+      S[key] = el.checked;
+      saveSettings();
+      if (key === 'answer') { app.setAttribute('data-answer', S.answer ? 'on' : 'off'); }
+      if (after) { after(); }
+      updateButtons();
+    });
+  }
+
+  function applyAll() {
+    app.setAttribute('data-answer', S.answer ? 'on' : 'off');
+    applyAnimationSpeed();
+    rods = C.resizeRods(rods, S.rods);
+    buildBoard();
+    applyLayout();
+    render(false);
+    applyWakeLock();
+  }
+
+  /* ----------------------------------------------- modes, screen, wiring -- */
+
+  function setMode(mode) {
+    app.setAttribute('data-mode', mode);
+    $('presentTray').hidden = true;
+    $('btnPresentMenu').classList.remove('is-open');
+    if (mode === 'present') {
+      requestFullscreen();
+      lockLandscape();
+    } else {
+      releaseFullscreen();
+      unlockOrientation();
+    }
+    window.setTimeout(applyLayout, 60);
+    window.setTimeout(applyLayout, 320);
+  }
+
+  function requestFullscreen() {
+    var el = document.documentElement;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!fn) { return; }
+    try {
+      var p = fn.call(el);
+      if (p && p.catch) { p.catch(function () { /* refused, mode still works */ }); }
+    } catch (e) { /* ignore */ }
+  }
+
+  function releaseFullscreen() {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) { return; }
+    var fn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!fn) { return; }
+    try {
+      var p = fn.call(document);
+      if (p && p.catch) { p.catch(function () { /* ignore */ }); }
+    } catch (e) { /* ignore */ }
+  }
+
+  /* Orientation locking only works inside fullscreen and only on some phones.
+     It is attempted, never depended on, and portrait stays fully usable. */
+  function lockLandscape() {
+    if (!S.lockLandscape) { return; }
+    if (!window.screen || !screen.orientation || !screen.orientation.lock) { return; }
+    window.setTimeout(function () {
+      try {
+        var p = screen.orientation.lock('landscape');
+        if (p && p.catch) { p.catch(function () { /* phone said no */ }); }
+      } catch (e) { /* ignore */ }
+    }, 120);
+  }
+
+  function unlockOrientation() {
+    if (window.screen && screen.orientation && screen.orientation.unlock) {
+      try { screen.orientation.unlock(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  var wakeLock = null;
+  function applyWakeLock() {
+    if (!navigator.wakeLock) { return; }
+    if (S.awake) {
+      if (wakeLock) { return; }
+      try {
+        navigator.wakeLock.request('screen').then(function (lock) {
+          wakeLock = lock;
+          lock.addEventListener('release', function () { wakeLock = null; });
+        }, function () { /* denied, not important */ });
+      } catch (e) { /* ignore */ }
+    } else if (wakeLock) {
+      try { wakeLock.release(); } catch (e2) { /* ignore */ }
+      wakeLock = null;
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') { applyWakeLock(); }
+  });
+
+  /* --------------------------------------------------------------- wiring -- */
+
+  function on(id, handler) {
+    var el = $(id);
+    if (el) { el.addEventListener('click', handler); }
+  }
+
+  on('btnSetNumber', openSetNumber);
+  on('btnAnswer', toggleAnswer);
+  on('btnClear', clearAll);
+  on('btnUndo', undo);
+  on('btnRedo', redo);
+  on('btnStep', openStep);
+  on('btnRandom', openRandom);
+  on('btnPractice', function () {
+    if (practice.on) { stopPractice(); toast('Practice stopped'); }
+    else { openPractice(); }
+  });
+  on('btnSound', function () {
+    S.sound = !S.sound;
+    saveSettings();
+    updateButtons();
+    if (S.sound) { Sound.unlock(); Sound.click(); }
+    toast(S.sound ? 'Sound on' : 'Sound off');
+  });
+  on('btnSettings', openSettings);
+  on('btnSettingsTop', openSettings);
+  on('btnHelp', function () { openSheet('help', 'How to use', null); });
+  on('btnPresent', function () { setMode('present'); });
+
+  on('btnPresentMenu', function () {
+    var tray = $('presentTray');
+    tray.hidden = !tray.hidden;
+    $('btnPresentMenu').classList.toggle('is-open', !tray.hidden);
+  });
+  on('pSet', function () { $('presentTray').hidden = true; openSetNumber(); });
+  on('pAnswer', toggleAnswer);
+  on('pUndo', undo);
+  on('pRedo', redo);
+  on('pClear', clearAll);
+  on('pRandom', function () { $('presentTray').hidden = true; openRandom(); });
+  on('pExit', function () { setMode('teach'); });
+
+  /* Tapping the board in presentation mode dismisses the control tray. */
+  stageEl.addEventListener('pointerdown', function () {
+    var tray = $('presentTray');
+    if (!tray.hidden) {
+      tray.hidden = true;
+      $('btnPresentMenu').classList.remove('is-open');
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (keyHandler) {
+      if (e.key === 'Escape') { closeSheet(); return; }
+      keyHandler(e);
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (activeSheet) { closeSheet(); }
+      else if (app.getAttribute('data-mode') === 'present') { setMode('teach'); }
+      return;
+    }
+    if (activeSheet) { return; }
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') { return; }
+    var k = e.key.toLowerCase();
+    if (k === 'h') { toggleAnswer(); }
+    else if (k === 'c') { clearAll(); }
+    else if (k === 'z' || k === 'u') { undo(); }
+    else if (k === 'y' || k === 'r') { redo(); }
+    else if (k === 's') { openSetNumber(); }
+    else if (k === 'p') { setMode(app.getAttribute('data-mode') === 'present' ? 'teach' : 'present'); }
+  });
+
+  /* ------------------------------------------------------------ resizing -- */
+
+  var resizeTimer = 0;
+  function scheduleLayout() {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(applyLayout, 60);
+  }
+
+  window.addEventListener('resize', scheduleLayout);
+  window.addEventListener('orientationchange', function () {
+    window.setTimeout(applyLayout, 120);
+    window.setTimeout(applyLayout, 420);
+  });
+  if (window.ResizeObserver) {
+    try { new ResizeObserver(scheduleLayout).observe(stageEl); } catch (e) { /* ignore */ }
+  }
+
+  /* Belt and braces against pull-to-refresh and rubber-banding on Android. */
+  document.addEventListener('touchmove', function (e) {
+    if (e.target && e.target.closest &&
+        e.target.closest('.sheet__body, .toolbar, .present-tray')) { return; }
+    if (e.cancelable) { e.preventDefault(); }
+  }, { passive: false });
+
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+
+  /* ---------------------------------------------------------------- boot -- */
+
+  applyAll();
+  applyLayout();
+  render(false);
+  updateButtons();
+
+  /* Phones change the viewport after first paint (the URL bar collapses, the
+     keyboard closes, fullscreen engages), so re-measure a few times early. */
+  window.setTimeout(applyLayout, 120);
+  window.setTimeout(applyLayout, 500);
+  window.addEventListener('load', scheduleLayout);
+
+  /* A tiny handle for the automated browser tests. Not used by the UI. */
+  window.__abacus = {
+    core: C,
+    getValue: function () { return C.rodsValue(rods); },
+    getSerialized: function () { return C.serialize(rods); },
+    getSettings: function () { return S; },
+    getLayout: function () { return layout; },
+    setValue: setValue,
+    setRodCount: setRodCount,
+    setAnswerVisible: setAnswerVisible,
+    clearAll: clearAll,
+    undo: undo,
+    redo: redo,
+    setMode: setMode,
+    openSetNumber: openSetNumber,
+    openSettings: openSettings,
+    closeSheet: closeSheet,
+    historyDepth: function () { return { past: past.length, future: future.length }; },
+    storageWorks: function () { return storageWorks; },
+    practice: practice,
+    startPractice: startPractice,
+    stopPractice: stopPractice
+  };
+
+  /*PWA-ONLY-START*/
+  if ('serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.protocol === 'http:')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* offline anyway */ });
+    });
+  }
+  /*PWA-ONLY-END*/
+
+})();
+
+</script>
+</body>
+</html>

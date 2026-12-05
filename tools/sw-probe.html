@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>probe</title>
+<pre id="o">step0-start</pre>
+<script>
+(function () {
+  var out = document.getElementById('o');
+  var log = ['start'];
+  function show(s) { log.push(s); out.textContent = log.join(' > '); }
+  if (!('serviceWorker' in navigator)) { return show('NO-SW-API'); }
+  navigator.serviceWorker.register('./sw.js').then(function (reg) {
+    show('registered:' + (reg.installing ? 'installing' : reg.waiting ? 'waiting' : reg.active ? 'active' : '?'));
+    return navigator.serviceWorker.ready;
+  }).then(function () {
+    show('ready');
+    return caches.keys();
+  }).then(function (keys) {
+    show('cachekeys=' + keys.join(','));
+    if (!keys.length) { throw new Error('no caches'); }
+    return caches.open(keys[0]).then(function (c) { return c.keys(); });
+  }).then(function (reqs) {
+    var paths = [];
+    for (var i = 0; i < reqs.length; i++) { paths.push(new URL(reqs[i].url).pathname); }
+    show('entries=' + paths.length + '[' + paths.join(' ') + ']');
+    show('DONE');
+  }).catch(function (e) { show('ERROR:' + (e && e.message || e)); });
+})();
+</script>

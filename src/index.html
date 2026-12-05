@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="An offline interactive rainbow abacus for teaching. Works with no server and no internet connection.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Abacus">
+<title>Rainbow Abacus</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='13' fill='%23141820'/><rect x='5' y='29' width='54' height='5' rx='2' fill='%23e8edf2'/><ellipse cx='18' cy='17' rx='9' ry='5' fill='%23e6352b'/><ellipse cx='32' cy='17' rx='9' ry='5' fill='%23fbc707'/><ellipse cx='46' cy='17' rx='9' ry='5' fill='%2328bf5a'/><ellipse cx='18' cy='46' rx='9' ry='5' fill='%232a62d6'/><ellipse cx='32' cy='46' rx='9' ry='5' fill='%236b2fb5'/><ellipse cx='46' cy='46' rx='9' ry='5' fill='%23f4751b'/></svg>">
+<!--PWA-HEAD-->
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<!-- Shared vector geometry: bead silhouette, gradients and UI icons.
+     Everything is inline so the app never requests an external asset. -->
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <!-- A faceted bicone bead, as moulded plastic abacus beads actually are:
+       a flat top where the rod passes through, a cone flaring out to a sharp
+       ridge at the equator, and a matching cone down to a flat bottom. The
+       three horizontal bands are shaded separately by hard gradient stops,
+       which is what gives the crisp facet edges. -->
+  <path id="beadBody" d="M31 2.5H69L98 27V35L69 59.5H31L2 35V27Z"/>
+  <!-- Specular streak sitting on the upper cone. -->
+  <path id="beadSpec" d="M24 20.5L39 14.5L61 14.5L76 20.5L59 18.5L41 18.5Z"/>
+  <!-- Cylindrical falloff: the bead is round, so its ends turn away from us. -->
+  <linearGradient id="beadCyl" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#000" stop-opacity=".24"/>
+    <stop offset=".11" stop-color="#000" stop-opacity=".07"/>
+    <stop offset=".32" stop-color="#fff" stop-opacity=".06"/>
+    <stop offset=".46" stop-color="#fff" stop-opacity=".11"/>
+    <stop offset=".64" stop-color="#fff" stop-opacity=".04"/>
+    <stop offset=".89" stop-color="#000" stop-opacity=".09"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".26"/>
+  </linearGradient>
+  <linearGradient id="specGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".08"/>
+  </linearGradient>
+  <g id="themeGrads"></g>
+
+  <g id="i-keypad"><circle cx="7" cy="7" r="1.9"/><circle cx="12" cy="7" r="1.9"/><circle cx="17" cy="7" r="1.9"/><circle cx="7" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="17" cy="12" r="1.9"/><circle cx="7" cy="17" r="1.9"/><circle cx="12" cy="17" r="1.9"/><circle cx="17" cy="17" r="1.9"/></g>
+  <g id="i-eye" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/></g>
+  <g id="i-eyeoff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5c1.6 0 3 .3 4.3.8M21.4 14.6c.4-.6.6-1 .6-1s-1.5-2.6-4.3-4.4"/><path d="M9.6 9.8A2.8 2.8 0 0 0 12 14.8c.8 0 1.5-.3 2-.8"/><path d="M14.7 17.9c-.9.2-1.8.3-2.7.3-6.2 0-10-6.2-10-6.2"/><path d="m3.5 3.5 17 17"/></g>
+  <g id="i-clear" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12.2A1.8 1.8 0 0 0 8.8 21h6.4A1.8 1.8 0 0 0 17 19.2L18 7"/><path d="M9.5 7V4.8c0-.5.4-.8.9-.8h3.2c.5 0 .9.3.9.8V7"/></g>
+  <g id="i-undo" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></g>
+  <g id="i-redo" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></g>
+  <g id="i-dice" fill="none" stroke-width="2" stroke-linejoin="round"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4"/><circle cx="8.4" cy="8.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.6" cy="15.6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.6" cy="8.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="8.4" cy="15.6" r="1.5" fill="currentColor" stroke="none"/></g>
+  <g id="i-target" fill="none" stroke-width="2"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></g>
+  <g id="i-step" fill="none" stroke-width="2" stroke-linecap="round"><path d="M6 4.5v6M3 7.5h6"/><path d="M15 7.5h6"/><path d="M3 16.5h6M15 13.5v6M15 16.5h6"/></g>
+  <g id="i-expand" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5H4.5A1 1 0 0 0 3.5 4.5V9"/><path d="M15 3.5h4.5a1 1 0 0 1 1 1V9"/><path d="M20.5 15v4.5a1 1 0 0 1-1 1H15"/><path d="M3.5 15v4.5a1 1 0 0 0 1 1H9"/></g>
+  <g id="i-collapse" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9H8a1 1 0 0 0 1-1V3.5"/><path d="M20.5 9H16a1 1 0 0 1-1-1V3.5"/><path d="M15 20.5V16a1 1 0 0 1 1-1h4.5"/><path d="M9 20.5V16a1 1 0 0 0-1-1H3.5"/></g>
+  <g id="i-settings" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3.5 7h11M18.5 7H21M3.5 17h3M10.5 17H21M3.5 12h8M15 12h6"/><circle cx="16.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/><circle cx="13" cy="12" r="2.2"/></g>
+  <g id="i-sound" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.4v13.2L7.2 14.5H4z"/><path d="M15.8 9.2a4 4 0 0 1 0 5.6M18.4 6.6a7.6 7.6 0 0 1 0 10.8"/></g>
+  <g id="i-mute" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.4v13.2L7.2 14.5H4z"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></g>
+  <g id="i-close" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/></g>
+  <g id="i-check" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></g>
+  <g id="i-help" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2.2-2.5 3.9"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></g>
+  <g id="i-labels" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 5.5v13M9.5 5.5v13M15 5.5v13M20.5 5.5v13"/></g>
+</defs></svg>
+
+<div id="app" data-mode="teach" data-answer="on" data-practice="off">
+
+  <header class="topbar">
+    <div class="topbar__brand">
+      <span class="dot dot--a"></span><span class="dot dot--b"></span><span class="dot dot--c"></span>
+      <span class="topbar__name">Rainbow Abacus</span>
+    </div>
+    <div class="topbar__right">
+      <button class="icon-btn" id="btnHelp" type="button" title="How to use" aria-label="How to use">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-help"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettingsTop" type="button" title="Settings" aria-label="Settings">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg>
+      </button>
+      <button class="icon-btn icon-btn--accent" id="btnPresent" type="button" title="Presentation mode" aria-label="Enter presentation mode">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-expand"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- The numeric answer. Hiding it must never touch the board state. -->
+  <section class="readout" id="readout" aria-live="polite">
+    <div class="readout__inner">
+      <span class="readout__cap">Value</span>
+      <span class="readout__value" id="readoutValue">0</span>
+      <span class="readout__hidden" id="readoutHidden" aria-label="Answer hidden">
+        <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+      </span>
+    </div>
+    <div class="readout__practice" id="practiceStrip" hidden>
+      <span class="readout__cap">Target</span>
+      <span class="practice-target" id="practiceTarget">0</span>
+      <span class="practice-state" id="practiceState">Keep going</span>
+    </div>
+  </section>
+
+  <main class="stage" id="stage">
+    <div class="board" id="board">
+      <div class="frame" id="frame">
+        <div class="well"></div>
+        <div class="deckbg deckbg--lower" id="deckbgLower"></div>
+        <div class="rods" id="rods"></div>
+        <div class="beam" id="beam"></div>
+      </div>
+      <div class="rodlabels" id="rodLabels"></div>
+    </div>
+  </main>
+
+  <nav class="toolbar" id="toolbar" aria-label="Teaching controls">
+    <button class="btn btn--primary" id="btnSetNumber" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-keypad"/></svg><span>Set Number</span>
+    </button>
+    <button class="btn btn--answer" id="btnAnswer" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-eye" id="answerIcon"/></svg><span id="answerLabel">Hide Answer</span>
+    </button>
+    <button class="btn" id="btnClear" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-clear"/></svg><span>Clear All</span>
+    </button>
+    <button class="btn btn--sm" id="btnUndo" type="button" disabled>
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg><span>Undo</span>
+    </button>
+    <button class="btn btn--sm" id="btnRedo" type="button" disabled>
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-redo"/></svg><span>Redo</span>
+    </button>
+    <button class="btn btn--sm" id="btnStep" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-step"/></svg><span>+ / -</span>
+    </button>
+    <button class="btn btn--sm" id="btnRandom" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Random</span>
+    </button>
+    <button class="btn btn--sm" id="btnPractice" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Practice</span>
+    </button>
+    <button class="btn btn--sm" id="btnSound" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-sound" id="soundIcon"/></svg><span id="soundLabel">Sound</span>
+    </button>
+    <button class="btn btn--sm" id="btnSettings" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><use href="#i-settings"/></svg><span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Presentation mode: one discreet control, never over the rods. -->
+  <div class="present-ui" id="presentUi">
+    <button class="fab" id="btnPresentMenu" type="button" title="Controls" aria-label="Show controls">
+      <span class="fab__dots"><i></i><i></i><i></i></span>
+    </button>
+    <div class="present-tray" id="presentTray" hidden>
+      <button class="tray-btn tray-btn--primary" id="pSet" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-keypad"/></svg><span>Set Number</span></button>
+      <button class="tray-btn" id="pAnswer" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-eye" id="pAnswerIcon"/></svg><span id="pAnswerLabel">Hide</span></button>
+      <button class="tray-btn" id="pUndo" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg><span>Undo</span></button>
+      <button class="tray-btn" id="pRedo" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-redo"/></svg><span>Redo</span></button>
+      <button class="tray-btn" id="pClear" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-clear"/></svg><span>Clear</span></button>
+      <button class="tray-btn" id="pRandom" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Random</span></button>
+      <button class="tray-btn tray-btn--exit" id="pExit" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-collapse"/></svg><span>Exit</span></button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet__head">
+      <h2 class="sheet__title" id="sheetTitle">Title</h2>
+      <button class="icon-btn" id="sheetClose" type="button" aria-label="Close">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="sheet__body" id="sheetBody"></div>
+  </div>
+</div>
+
+<template id="tpl-setnumber">
+  <div class="setnum">
+    <div class="setnum__display">
+      <span class="setnum__digits" id="snDigits">0</span>
+      <span class="setnum__hint" id="snHint">Up to 9,999,999 on 7 rods</span>
+    </div>
+    <div class="setnum__error" id="snError" hidden></div>
+    <div class="keypad" id="keypad">
+      <button class="key" data-key="1" type="button">1</button>
+      <button class="key" data-key="2" type="button">2</button>
+      <button class="key" data-key="3" type="button">3</button>
+      <button class="key" data-key="4" type="button">4</button>
+      <button class="key" data-key="5" type="button">5</button>
+      <button class="key" data-key="6" type="button">6</button>
+      <button class="key" data-key="7" type="button">7</button>
+      <button class="key" data-key="8" type="button">8</button>
+      <button class="key" data-key="9" type="button">9</button>
+      <button class="key key--alt" data-key="clear" type="button">C</button>
+      <button class="key" data-key="0" type="button">0</button>
+      <button class="key key--alt" data-key="back" type="button">&#9003;</button>
+    </div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="snHideAfter">
+      <span class="switch__box"></span>
+      <span class="switch__text">Hide the answer after setting<small>Show the beads and let students name the number</small></span>
+    </label>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="snCancel" type="button">Cancel</button>
+      <button class="btn btn--primary btn--wide" id="snApply" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>Show on abacus</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-step">
+  <div class="stepper">
+    <p class="muted">Adjust the number by one place value at a time. Carrying and borrowing happen automatically.</p>
+    <div class="field">
+      <span class="field__label">Place value</span>
+      <div class="chips" id="stepPlaces"></div>
+    </div>
+    <div class="stepper__row">
+      <button class="bigbtn" id="stepMinus" type="button">&#8722;</button>
+      <div class="stepper__amount"><span id="stepAmount">1</span></div>
+      <button class="bigbtn" id="stepPlus" type="button">+</button>
+    </div>
+    <div class="stepper__now">Now showing <strong id="stepValue">0</strong></div>
+  </div>
+</template>
+
+<template id="tpl-random">
+  <div class="randomer">
+    <p class="muted">Generate a practice number inside a range you choose.</p>
+    <div class="field">
+      <span class="field__label">Smallest</span>
+      <input class="input" id="rndMin" type="text" inputmode="numeric" value="10">
+    </div>
+    <div class="field">
+      <span class="field__label">Largest</span>
+      <input class="input" id="rndMax" type="text" inputmode="numeric" value="999">
+    </div>
+    <div class="chips" id="rndPresets"></div>
+    <div class="setnum__error" id="rndError" hidden></div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="rndHide" checked>
+      <span class="switch__box"></span>
+      <span class="switch__text">Hide the answer<small>Beads are set, the number stays secret</small></span>
+    </label>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="rndCancel" type="button">Cancel</button>
+      <button class="btn btn--primary btn--wide" id="rndGo" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>Generate</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-practice">
+  <div class="practice">
+    <p class="muted">The app picks a target and hides it. Move the beads to match it, then check.</p>
+    <div class="field">
+      <span class="field__label">Range</span>
+      <div class="chips" id="prPresets"></div>
+    </div>
+    <div class="field field--row">
+      <label class="field__sub"><span>Smallest</span><input class="input" id="prMin" type="text" inputmode="numeric" value="10"></label>
+      <label class="field__sub"><span>Largest</span><input class="input" id="prMax" type="text" inputmode="numeric" value="99"></label>
+    </div>
+    <label class="switch switch--wide">
+      <input type="checkbox" id="prAuto" checked>
+      <span class="switch__box"></span>
+      <span class="switch__text">Check automatically<small>Celebrate as soon as the beads match</small></span>
+    </label>
+    <div class="setnum__error" id="prError" hidden></div>
+    <div class="sheet__actions">
+      <button class="btn btn--ghost" id="prStop" type="button">Stop practice</button>
+      <button class="btn btn--primary btn--wide" id="prStart" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Start practice</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-settings">
+  <div class="settings">
+    <div class="field">
+      <span class="field__label">Rods <strong id="setRodsVal">7</strong></span>
+      <input class="range" id="setRods" type="range" min="3" max="13" step="1" value="7">
+      <span class="field__note" id="setRodsNote">Shows numbers up to 9,999,999</span>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Bead size <strong id="setSizeVal">100%</strong></span>
+      <input class="range" id="setSize" type="range" min="60" max="100" step="5" value="100">
+      <span class="field__note">100% fills the screen. Lower values add breathing room.</span>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Colour theme</span>
+      <div class="chips chips--theme" id="setThemes"></div>
+    </div>
+
+    <div class="field">
+      <span class="field__label">Animation speed</span>
+      <div class="chips" id="setSpeeds"></div>
+    </div>
+
+    <div class="switches">
+      <label class="switch"><input type="checkbox" id="setLabels"><span class="switch__box"></span><span class="switch__text">Place-value labels<small>1, 10, 100 under each rod</small></span></label>
+      <label class="switch"><input type="checkbox" id="setDigits"><span class="switch__box"></span><span class="switch__text">Per-rod digits<small>Hidden with the answer</small></span></label>
+      <label class="switch"><input type="checkbox" id="setLeading"><span class="switch__box"></span><span class="switch__text">Leading zeros<small>Show 0000472 instead of 472</small></span></label>
+      <label class="switch"><input type="checkbox" id="setGroup"><span class="switch__box"></span><span class="switch__text">Thousands separators<small>1,234,567</small></span></label>
+      <label class="switch"><input type="checkbox" id="setSoundS"><span class="switch__box"></span><span class="switch__text">Bead click sound<small>A soft click when a bead lands</small></span></label>
+      <label class="switch"><input type="checkbox" id="setAwake"><span class="switch__box"></span><span class="switch__text">Keep screen awake<small>While the app is open, if the phone allows it</small></span></label>
+      <label class="switch"><input type="checkbox" id="setLandscape"><span class="switch__box"></span><span class="switch__text">Lock landscape in Presentation<small>Only works on phones that allow it</small></span></label>
+    </div>
+
+    <div class="sheet__actions sheet__actions--split">
+      <button class="btn btn--ghost" id="setReset" type="button">Reset to defaults</button>
+      <button class="btn btn--primary" id="setDone" type="button">Done</button>
+    </div>
+    <p class="field__note" id="storageNote" hidden></p>
+  </div>
+</template>
+
+<template id="tpl-help">
+  <div class="help">
+    <h3>Moving beads</h3>
+    <p>Tap a bead to send it to the beam or back. Or drag it up and down with your finger. The beads above or below follow, exactly like a wooden abacus.</p>
+    <h3>How it counts</h3>
+    <p>Each rod is one decimal place, units on the right. The single bead above the beam is worth <strong>5</strong>. Each of the four beads below it is worth <strong>1</strong>. A bead counts only when it touches the beam.</p>
+    <h3>Teaching with it</h3>
+    <p><strong>Set Number</strong> arranges the beads for any number you type. Turn on <em>Hide the answer after setting</em>, show the screen, and ask the class what they see. <strong>Show Answer</strong> reveals it. Hiding the answer never moves a bead.</p>
+    <h3>Presentation mode</h3>
+    <p>Makes the abacus as large as the screen allows and clears away the controls. Tap the small round button in the corner to reach Set Number, Undo and the exit button.</p>
+    <h3>Offline</h3>
+    <p>Everything runs on the phone. No internet, no server, no account. Settings are remembered on this device.</p>
+  </div>
+</template>
+
+<script src="./core.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
